@@ -92,6 +92,16 @@
       </div>
       <input id="dataInput" type="date" onchange="aoMudarDataManual()" />
 
+      <!-- Seletor de Turno (exibido apenas se o aluno frequenta Manhã E Tarde) -->
+      <div id="turnoContainer" style="display: none;">
+        <label>Em qual turno?</label>
+        <div id="turnoGrid" class="shift-grid">
+          <button type="button" class="shift-btn" data-turno="MANHA" onclick="selecionarTurno('MANHA')">☀️<br/>Manhã</button>
+          <button type="button" class="shift-btn" data-turno="TARDE" onclick="selecionarTurno('TARDE')">🌇<br/>Tarde</button>
+          <button type="button" class="shift-btn active" data-turno="AMBOS" onclick="selecionarTurno('AMBOS')">📅<br/>Ambos</button>
+        </div>
+      </div>
+
       <!-- Seletor de Sentido (Só Ida | Só Volta | Ida e Volta) -->
       <label id="sentidoLabel">Em qual viagem desta data NÃO vai?</label>
       <div id="sentidoGrid" class="shift-grid">
@@ -149,9 +159,11 @@
 
     var alunoId = params.get("a") || params.get("alunoId") || "";
     var alunoNomeParam = params.get("n") || params.get("nome") || "Aluno(a)";
+    var turnoParam = (params.get("t") || params.get("turno") || "AMBOS").toUpperCase();
     var sentidoParam = (params.get("s") || params.get("sentido") || "AMBOS").toUpperCase();
 
     var modoAtual = "AUSENCIA";
+    var turnoAtual = "AMBOS";
     var sentidoAtual = (sentidoParam === "IDA" || sentidoParam === "VOLTA") ? sentidoParam : "AMBOS";
     var modalidadeAluno = "IDA_E_VOLTA";
 
@@ -235,6 +247,30 @@
           : "Em qual viagem desta data mudar o endereço?";
     }
 
+    function selecionarTurno(novoTurno) {
+      turnoAtual = novoTurno;
+      var botoes = document.querySelectorAll("#turnoGrid .shift-btn");
+      for (var i = 0; i < botoes.length; i++) {
+        if (botoes[i].getAttribute("data-turno") === novoTurno) {
+          botoes[i].classList.add("active");
+        } else {
+          botoes[i].classList.remove("active");
+        }
+      }
+    }
+
+    function aplicarTurnosUI(turnosVinculados) {
+      var cont = document.getElementById("turnoContainer");
+      if (Array.isArray(turnosVinculados) && turnosVinculados.indexOf("MANHA") >= 0 && turnosVinculados.indexOf("TARDE") >= 0) {
+        cont.style.display = "block";
+        var ini = (turnoParam === "MANHA" || turnoParam === "TARDE") ? turnoParam : "AMBOS";
+        selecionarTurno(ini);
+      } else {
+        cont.style.display = "none";
+        turnoAtual = "AMBOS";
+      }
+    }
+
     function selecionarSentido(novoSentido) {
       sentidoAtual = novoSentido;
       var botoes = document.querySelectorAll("#sentidoGrid .shift-btn");
@@ -275,6 +311,13 @@
       }
     }
 
+    function rotuloTurnoCurto(t) {
+      var u = String(t || "AMBOS").toUpperCase();
+      if (u === "MANHA") return "Manhã";
+      if (u === "TARDE") return "Tarde";
+      return "";
+    }
+
     function rotuloSentidoCurto(s) {
       var u = String(s || "AMBOS").toUpperCase();
       if (u === "IDA") return "Só na Ida";
@@ -304,9 +347,10 @@
         listAus.innerHTML = viagens.map(function (v) {
           var dt = String(v.data).slice(0, 10);
           var tagDia = dt === dataHoje ? "Hoje (" + formatarDataBR(dt) + ")" : formatarDataBR(dt);
+          var tLabel = rotuloTurnoCurto(v.turnoCancelado);
           return '<div class="scheduled-item">' +
             '<div class="scheduled-info">' +
-              '<strong>🚫 ' + escapeHtml(tagDia) + ' • ' + escapeHtml(rotuloSentidoCurto(v.sentidoCancelado)) + '</strong>' +
+              '<strong>🚫 ' + escapeHtml(tagDia) + (tLabel ? ' • ' + escapeHtml(tLabel) : '') + ' • ' + escapeHtml(rotuloSentidoCurto(v.sentidoCancelado)) + '</strong>' +
               (v.motivoCancelamento ? escapeHtml(v.motivoCancelamento) : '') +
             '</div>' +
             '<button type="button" class="btn-mini-undo" onclick="removerAusencia(\'' + escapeHtml(v.id) + '\')">Reativar</button>' +
@@ -324,9 +368,10 @@
         listEnd.innerHTML = pontuais.map(function (p) {
           var dt = String(p.data).slice(0, 10);
           var tagDia = dt === dataHoje ? "Hoje (" + formatarDataBR(dt) + ")" : formatarDataBR(dt);
+          var tLabel = rotuloTurnoCurto(p.turno);
           return '<div class="scheduled-item">' +
             '<div class="scheduled-info">' +
-              '<strong>📍 ' + escapeHtml(tagDia) + ' • ' + escapeHtml(rotuloSentidoCurto(p.sentido)) + '</strong>' +
+              '<strong>📍 ' + escapeHtml(tagDia) + (tLabel ? ' • ' + escapeHtml(tLabel) : '') + ' • ' + escapeHtml(rotuloSentidoCurto(p.sentido)) + '</strong>' +
               escapeHtml(p.endereco) +
             '</div>' +
             '<button type="button" class="btn-mini-undo" onclick="removerEnderecoUrgencia(\'' + escapeHtml(p.id) + '\')">Remover</button>' +
@@ -360,6 +405,7 @@
             document.getElementById("alunoNomeEl").innerText = alunoNomeParam;
           }
           aplicarModalidadeUI(payload.aluno.modalidade);
+          aplicarTurnosUI(payload.aluno.turnosVinculados);
         }
         var viagens = Array.isArray(payload) ? payload : (payload.viagens || []);
         var pontuais = (payload && Array.isArray(payload.alteracoesPontuais)) ? payload.alteracoesPontuais : [];
@@ -384,7 +430,7 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             data: dataSelecionada,
-            turnoCancelado: "AMBOS",
+            turnoCancelado: turnoAtual,
             sentidoCancelado: sentidoAtual,
             motivoCancelamento: motivo
           })
@@ -444,6 +490,7 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             data: dataSelecionada,
+            turno: turnoAtual,
             sentido: sentidoAtual,
             endereco: endereco,
             observacao: obs || undefined
