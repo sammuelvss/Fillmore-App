@@ -65,20 +65,23 @@ export const deleteRota = async (id) => {
   return id;
 };
 
-// Consulta o trajeto otimizado do dia (Rota Inteligente)
-export const getTrajetoOtimizado = async ({ id, data }) => {
+// Consulta o trajeto otimizado do dia e sentido (IDA | VOLTA)
+export const getTrajetoOtimizado = async ({ id, data, sentido = "IDA" }) => {
+  const params = {};
+  if (data) params.data = data;
+  if (sentido) params.sentido = sentido;
   const response = await apiClient.get(`/rotas/${id}/trajeto`, {
-    params: data ? { data } : undefined,
+    params: Object.keys(params).length > 0 ? params : undefined,
   });
   return response.data;
 };
 
-// Força o recálculo e persistência da melhor sequência de paradas
-export const otimizarRota = async ({ id, data }) => {
-  const response = await apiClient.post(
-    `/rotas/${id}/otimizar`,
-    data ? { data } : {},
-  );
+// Força o recálculo e persistência da melhor sequência de paradas (IDA ou VOLTA)
+export const otimizarRota = async ({ id, data, sentido = "IDA" }) => {
+  const payload = {};
+  if (data) payload.data = data;
+  if (sentido) payload.sentido = sentido;
+  const response = await apiClient.post(`/rotas/${id}/otimizar`, payload);
   return response.data;
 };
 

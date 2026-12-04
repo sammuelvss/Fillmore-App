@@ -17,12 +17,20 @@ import {
   IconButton,
   Portal,
   ProgressBar,
+  SegmentedButtons,
   Surface,
   Text,
 } from "react-native-paper";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { colors } from "../../../theme";
+import {
+  MODALIDADES,
+  alunoVinculadoNaRota,
+  formatarDiasRegraAgenda,
+  formatarDiasRotaCurto,
+  modalidadeEfetivaDoAluno,
+} from "../../../constants";
 import { useAuthStore } from "../../../store/useAuthStore";
 import { useAppStore } from "../../../store/useAppStore";
 import { useRotasQuery } from "../../../hooks/useRotas";
@@ -36,13 +44,8 @@ import EmptyState from "../../../components/EmptyState";
 import LotacaoConflitoDialog from "../../../components/alunos/LotacaoConflitoDialog";
 
 /**
- * ============================================================================
- * TELA DE LOTAÇÃO DA ROTA — RELACIONAMENTO 1: ROTA ↔ ALUNOS (Joao)
- * ============================================================================
- * Consome:
- * - `GET /rotas/:rotaId/alunos`
- * - `POST /rotas/:rotaId/alunos` (valida `capacidadeVan` e trata erro 409)
- * - `DELETE /rotas/:rotaId/alunos/:alunoId`
+ * Tela de Lotação da Rota — separando Turno Escolar (Manhã | Tarde) de Sentido (Ida | Volta).
+ * Permite visualizar e gerenciar passageiros da Ida e da Volta em cada rota escolar.
  */
 export default function LotacaoRotaScreen() {
   const router = useRouter();
@@ -51,6 +54,9 @@ export default function LotacaoRotaScreen() {
   const setRotaAtiva = useAppStore((state) => state.setRotaAtiva);
 
   const isMotorista = user?.tipo === "MOTORISTA" || !user?.tipo;
+
+  const [sentidoaba, setSentidoAba] = useState("IDA");
+  const ehVolta = sentidoaba === "VOLTA";
 
   const rotasQuery = useRotasQuery({ enabled: isMotorista });
   const rotas = Array.isArray(rotasQuery.data) ? rotasQuery.data : [];
@@ -76,34 +82,53 @@ export default function LotacaoRotaScreen() {
   const [alunoParaDesvincular, setAlunoParaDesvincular] = useState(null);
   const [lotacaoConflito, setLotacaoConflito] = useState(null);
 
-  const alunosDaRota = useMemo(() => {
-    const lista = Array.isArray(alunosRotaQuery.data)
-      ? [...alunosRotaQuery.data]
-      : [];
-    const isTarde = rotaSelecionada?.turno === "TARDE";
-    return lista.sort((a, b) => {
-      const ordA = isTarde ? a.ordemNaRotaVolta : a.ordemNaRotaIda;
-      const ordB = isTarde ? b.ordemNaRotaVolta : b.ordemNaRotaIda;
-      return (ordA ?? 999) - (ordB ?? 999);
-    });
-  }, [alunosRotaQuery.data, rotaSelecionada?.turno]);
+  const todosVinculadosRota = useMemo(
+    () => (Array.isArray(alunosRotaQuery.data) ? alunosRotaQuery.data : []),
+    [alunosRotaQuery.data],
+  );
+
+  const alunosDaIda = useMemo(
+    () =>
+      todosVinculadosRota
+        .filter((a) => alunoVinculadoNaRota(a, rotaSelecionada?.id, "IDA").vinculado)
+        .sort((a, b) => {
+          const oA = alunoVinculadoNaRota(a, rotaSelecionada?.id, "IDA").ordemIda;
+          const oB = alunoVinculadoNaRota(b, rotaSelecionada?.id, "IDA").ordemIda;
+          return (oA ?? a.ordemNaRotaIda ?? 999) - (oB ?? b.ordemNaRotaIda ?? 999);
+        }),
+    [todosVinculadosRota, rotaSelecionada?.id],
+  );
+
+  const alunosDaVolta = useMemo(
+    () =>
+      todosVinculadosRota
+        .filter((a) => alunoVinculadoNaRota(a, rotaSelecionada?.id, "VOLTA").vinculado)
+        .sort((a, b) => {
+          const oA = alunoVinculadoNaRota(a, rotaSelecionada?.id, "VOLTA").ordemVolta;
+          const oB = alunoVinculadoNaRota(b, rotaSelecionada?.id, "VOLTA").ordemVolta;
+          return (oA ?? a.ordemNaRotaVolta ?? 999) - (oB ?? b.ordemNaRotaVolta ?? 999);
+        }),
+    [todosVinculadosRota, rotaSelecionada?.id],
+  );
+
+  const alunosVisiveis = ehVolta ? alunosDaVolta : alunosDaIda;
 
   const todosAlunos = Array.isArray(todosAlunosQuery.data)
     ? todosAlunosQuery.data
     : [];
 
-  // Alunos ainda não vinculados a esta rota específica (para facilitar o picker)
+  // Qualquer aluno ainda não vinculado neste sentido da rota pode ser adicionado livremente
   const alunosDisponiveis = useMemo(() => {
     if (!rotaSelecionada) return [];
-    const idsNaRota = new Set(alunosDaRota.map((a) => a.id));
-    return todosAlunos.filter((a) => !idsNaRota.has(a.id));
-  }, [todosAlunos, alunosDaRota, rotaSelecionada]);
+    const idsNoSentido = new Set(alunosVisiveis.map((a) => a.id));
+    return todosAlunos.filter((a) => !idsNoSentido.has(a.id));
+  }, [todosAlunos, alunosVisiveis, rotaSelecionada]);
 
   const capacidadeMaxima =
     rotaSelecionada?.motorista?.capacidadeVan ||
     user?.motorista?.capacidadeVan ||
     15;
-  const vagasOcupadas = alunosDaRota.length;
+  const vagasOcupadas = alunosVisiveis.length;
   const percentual = Math.min(
     1,
     capacidadeMaxima > 0 ? vagasOcupadas / capacidadeMaxima : 0,
@@ -115,19 +140,31 @@ export default function LotacaoRotaScreen() {
     if (isLotada) {
       setPickerVisible(false);
       setLotacaoConflito({
-        message: `A van já atingiu a capacidade máxima (${vagasOcupadas}/${capacidadeMaxima} vagas) nesta rota. Desvincule um passageiro ou aumente a capacidade no Perfil.`,
+        message: `A van já atingiu a capacidade máxima (${vagasOcupadas}/${capacidadeMaxima} vagas) na ${ehVolta ? "Volta" : "Ida"} desta rota.`,
         rota: rotaSelecionada,
         aluno,
       });
       return;
     }
-    const tipoTrajeto = rotaSelecionada.turno === "TARDE" ? "VOLTA" : "IDA";
+
+    // Se o aluno é IDA_E_VOLTA e ainda não está vinculado a esta rota, vincula em AMBOS;
+    // se já estiver no outro sentido desta rota, vincula no sentido atual
+    const jaEstaNestaRota = alunoVinculadoNaRota(aluno, rotaSelecionada.id);
+    const tipoTrajeto =
+      aluno.modalidade === "IDA_E_VOLTA" &&
+      !jaEstaNestaRota.vinculado &&
+      alunosDaIda.length < capacidadeMaxima &&
+      alunosDaVolta.length < capacidadeMaxima
+        ? "AMBOS"
+        : ehVolta
+          ? "VOLTA"
+          : "IDA";
+
     try {
       await vincularMutation.mutateAsync({
         rotaId: rotaSelecionada.id,
         alunoId: aluno.id,
         tipoTrajeto,
-        ordemNaRota: vagasOcupadas + 1,
       });
       setPickerVisible(false);
     } catch (error) {
@@ -144,12 +181,13 @@ export default function LotacaoRotaScreen() {
     }
   };
 
-  const handleConfirmDesvincular = async () => {
+  const handleConfirmDesvincular = async (sentidoAlvo = "AMBOS") => {
     if (!alunoParaDesvincular || !rotaSelecionada) return;
     try {
       await desvincularMutation.mutateAsync({
         rotaId: rotaSelecionada.id,
         alunoId: alunoParaDesvincular.id,
+        sentido: sentidoAlvo,
       });
     } finally {
       setAlunoParaDesvincular(null);
@@ -183,10 +221,9 @@ export default function LotacaoRotaScreen() {
 
   return (
     <View style={styles.container}>
-      {/* Seletor de Rota */}
       <Surface style={styles.selectorPanel} elevation={1}>
         <Text variant="labelSmall" style={styles.selectorLabel}>
-          Selecione a Rota para Gerenciar Lotação
+          Rota Escolar ({rotaSelecionada?.turno === "TARDE" ? "Turno da Tarde" : "Turno da Manhã"} • {formatarDiasRotaCurto(rotaSelecionada?.diasSemana)})
         </Text>
         <ScrollView
           horizontal
@@ -207,13 +244,30 @@ export default function LotacaoRotaScreen() {
                 ]}
                 textStyle={selected ? styles.rotaChipTextSelected : undefined}
               >
-                {r.nome} ({r.turno})
+                {r.nome} ({r.turno === "TARDE" ? "Tarde" : "Manhã"})
               </Chip>
             );
           })}
         </ScrollView>
 
-        {/* Card de Capacidade da Van */}
+        <SegmentedButtons
+          value={sentidoaba}
+          onValueChange={setSentidoAba}
+          density="small"
+          buttons={[
+            {
+              value: "IDA",
+              label: `Ida (${alunosDaIda.length}/${capacidadeMaxima})`,
+              icon: "home-export-outline",
+            },
+            {
+              value: "VOLTA",
+              label: `Volta (${alunosDaVolta.length}/${capacidadeMaxima})`,
+              icon: "home-import-outline",
+            },
+          ]}
+        />
+
         {rotaSelecionada ? (
           <View
             style={[
@@ -229,7 +283,8 @@ export default function LotacaoRotaScreen() {
                   color={isLotada ? colors.error : colors.secondary}
                 />
                 <Text variant="titleSmall" style={styles.capacityTitle}>
-                  {vagasOcupadas} / {capacidadeMaxima} passageiros
+                  {ehVolta ? "Volta" : "Ida"}: {vagasOcupadas} /{" "}
+                  {capacidadeMaxima} passageiros
                 </Text>
               </View>
               <Chip
@@ -257,7 +312,6 @@ export default function LotacaoRotaScreen() {
         ) : null}
       </Surface>
 
-      {/* Lista de Alunos da Rota */}
       {alunosRotaQuery.isLoading ? (
         <View style={styles.centered}>
           <ActivityIndicator size="large" color={colors.primary} />
@@ -267,7 +321,7 @@ export default function LotacaoRotaScreen() {
         </View>
       ) : (
         <FlatList
-          data={alunosDaRota}
+          data={alunosVisiveis}
           keyExtractor={(item) => String(item.id)}
           contentContainerStyle={styles.listContent}
           refreshControl={
@@ -278,14 +332,27 @@ export default function LotacaoRotaScreen() {
             />
           }
           renderItem={({ item, index }) => {
-            const ordem =
-              rotaSelecionada?.turno === "TARDE"
-                ? item.ordemNaRotaVolta
-                : item.ordemNaRotaIda;
-            const endereco =
-              rotaSelecionada?.turno === "TARDE"
-                ? item.enderecoDesembarque || item.enderecoEmbarque
-                : item.enderecoEmbarque || item.enderecoDesembarque;
+            const vincInfo = alunoVinculadoNaRota(item, rotaSelecionada?.id);
+            const ordem = ehVolta
+              ? (vincInfo.ordemVolta ?? item.ordemNaRotaVolta)
+              : (vincInfo.ordemIda ?? item.ordemNaRotaIda);
+            const endereco = ehVolta
+              ? (vincInfo.vinculo?.enderecoVolta ||
+                item.enderecoDesembarque ||
+                item.enderecoEmbarque)
+              : (vincInfo.vinculo?.enderecoIda ||
+                item.enderecoEmbarque ||
+                item.enderecoDesembarque);
+            const sentidoNaRota =
+              vincInfo.ida && vincInfo.volta
+                ? "Ida e Volta"
+                : vincInfo.ida
+                  ? "Só Ida"
+                  : "Só Volta";
+            const diasAlunoTexto =
+              Array.isArray(vincInfo.diasSemana) && vincInfo.diasSemana.length > 0
+                ? ` • ${formatarDiasRegraAgenda(vincInfo.diasSemana)}`
+                : "";
 
             return (
               <Card style={styles.passengerCard} mode="elevated">
@@ -300,7 +367,8 @@ export default function LotacaoRotaScreen() {
                       {item.nome}
                     </Text>
                     <Text variant="bodySmall" style={styles.passengerMeta}>
-                      {item.escola} • {item.modalidade}
+                      {item.escola} • {sentidoNaRota}
+                      {diasAlunoTexto}
                     </Text>
                     {endereco ? (
                       <Text
@@ -326,8 +394,8 @@ export default function LotacaoRotaScreen() {
           ListEmptyComponent={
             <EmptyState
               icon="seat-outline"
-              title="Van vazia nesta rota"
-              description="Nenhum aluno está alocado nesta rota ainda. Toque em 'Vincular Aluno' para adicionar passageiros."
+              title={`Sem alunos na ${ehVolta ? "Volta" : "Ida"} desta rota`}
+              description="Toque em 'Vincular Aluno' para adicionar passageiros compatíveis a este trajeto."
               actionLabel="Vincular Aluno"
               onAction={() => setPickerVisible(true)}
             />
@@ -335,7 +403,6 @@ export default function LotacaoRotaScreen() {
         />
       )}
 
-      {/* FAB para Vincular Novo Aluno */}
       <FAB
         icon="account-plus"
         label="Vincular Aluno"
@@ -344,7 +411,6 @@ export default function LotacaoRotaScreen() {
         onPress={() => setPickerVisible(true)}
       />
 
-      {/* Dialog: Selecionar Aluno para Vincular (POST /rotas/:rotaId/alunos) */}
       <Portal>
         <Dialog
           visible={pickerVisible}
@@ -352,23 +418,9 @@ export default function LotacaoRotaScreen() {
           style={styles.dialog}
         >
           <Dialog.Title style={styles.dialogTitle}>
-            Vincular Aluno à Rota
+            Vincular na {ehVolta ? "Volta" : "Ida"}
           </Dialog.Title>
           <Dialog.Content>
-            {isLotada ? (
-              <Surface style={styles.lotadaWarningBox} elevation={0}>
-                <MaterialCommunityIcons
-                  name="alert-outline"
-                  size={18}
-                  color="#991B1B"
-                />
-                <Text variant="labelSmall" style={styles.lotadaWarningText}>
-                  Atenção: a van atingiu {vagasOcupadas}/{capacidadeMaxima}{" "}
-                  vagas. Tentar vincular acionará a trava 409 da API.
-                </Text>
-              </Surface>
-            ) : null}
-
             {todosAlunosQuery.isLoading ? (
               <ActivityIndicator
                 size="small"
@@ -377,37 +429,42 @@ export default function LotacaoRotaScreen() {
               />
             ) : alunosDisponiveis.length === 0 ? (
               <Text variant="bodyMedium" style={styles.dialogText}>
-                Todos os alunos cadastrados já estão vinculados a esta rota (ou
-                nenhum aluno foi cadastrado ainda).
+                Todos os alunos compatíveis com a {ehVolta ? "Volta" : "Ida"} já
+                estão vinculados a esta rota (ou ainda não há alunos cadastrados).
               </Text>
             ) : (
               <ScrollView style={styles.pickerScroll}>
-                {alunosDisponiveis.map((aluno, idx) => (
-                  <View key={aluno.id}>
-                    <View style={styles.pickerItem}>
-                      <View style={{ flex: 1 }}>
-                        <Text variant="titleSmall" style={styles.passengerName}>
-                          {aluno.nome}
-                        </Text>
-                        <Text variant="labelSmall" style={styles.passengerMeta}>
-                          {aluno.escola}
-                        </Text>
+                {alunosDisponiveis.map((aluno, idx) => {
+                  const mod =
+                    MODALIDADES[modalidadeEfetivaDoAluno(aluno)] ||
+                    MODALIDADES.IDA_E_VOLTA;
+                  return (
+                    <View key={aluno.id}>
+                      <View style={styles.pickerItem}>
+                        <View style={{ flex: 1 }}>
+                          <Text variant="titleSmall" style={styles.passengerName}>
+                            {aluno.nome}
+                          </Text>
+                          <Text variant="labelSmall" style={styles.passengerMeta}>
+                            {aluno.escola} • {mod.shortLabel}
+                          </Text>
+                        </View>
+                        <Button
+                          mode="contained"
+                          compact
+                          buttonColor={colors.primary}
+                          textColor={colors.text}
+                          loading={vincularMutation.isPending}
+                          disabled={vincularMutation.isPending || isLotada}
+                          onPress={() => handleVincularAluno(aluno)}
+                        >
+                          {isLotada ? "Lotada" : "Vincular"}
+                        </Button>
                       </View>
-                      <Button
-                        mode="contained"
-                        compact
-                        buttonColor={colors.primary}
-                        textColor={colors.text}
-                        loading={vincularMutation.isPending}
-                        disabled={vincularMutation.isPending || isLotada}
-                        onPress={() => handleVincularAluno(aluno)}
-                      >
-                        {isLotada ? "Lotada" : "Vincular"}
-                      </Button>
+                      {idx < alunosDisponiveis.length - 1 && <Divider />}
                     </View>
-                    {idx < alunosDisponiveis.length - 1 && <Divider />}
-                  </View>
-                ))}
+                  );
+                })}
               </ScrollView>
             )}
           </Dialog.Content>
@@ -422,7 +479,6 @@ export default function LotacaoRotaScreen() {
         </Dialog>
       </Portal>
 
-      {/* Dialog: Confirmar Desvínculo */}
       <Portal>
         <Dialog
           visible={Boolean(alunoParaDesvincular)}
@@ -431,17 +487,16 @@ export default function LotacaoRotaScreen() {
         >
           <Dialog.Icon icon="link-off" color={colors.error} />
           <Dialog.Title style={styles.dialogTitle}>
-            Desvincular da Rota?
+            Desvincular {alunoParaDesvincular?.nome}?
           </Dialog.Title>
           <Dialog.Content>
             <Text variant="bodyMedium" style={styles.dialogText}>
-              Desvincular{" "}
-              <Text style={styles.boldText}>{alunoParaDesvincular?.nome}</Text>{" "}
-              da rota{" "}
-              <Text style={styles.boldText}>{rotaSelecionada?.nome}</Text>?
+              Deseja desvincular apenas da{" "}
+              <Text style={styles.boldText}>{ehVolta ? "Volta" : "Ida"}</Text>{" "}
+              ou da rota inteira (Ida e Volta)?
             </Text>
           </Dialog.Content>
-          <Dialog.Actions>
+          <Dialog.Actions style={{ flexWrap: "wrap", justifyContent: "flex-end" }}>
             <Button
               onPress={() => setAlunoParaDesvincular(null)}
               disabled={desvincularMutation.isPending}
@@ -449,13 +504,31 @@ export default function LotacaoRotaScreen() {
             >
               Cancelar
             </Button>
+            {(() => {
+              const infoDesc = alunoVinculadoNaRota(
+                alunoParaDesvincular,
+                rotaSelecionada?.id,
+              );
+              return infoDesc.ida && infoDesc.volta ? (
+                <Button
+                  mode="outlined"
+                  textColor={colors.error}
+                  disabled={desvincularMutation.isPending}
+                  onPress={() =>
+                    handleConfirmDesvincular(ehVolta ? "VOLTA" : "IDA")
+                  }
+                >
+                  Só da {ehVolta ? "Volta" : "Ida"}
+                </Button>
+              ) : null;
+            })()}
             <Button
               mode="contained"
               buttonColor={colors.error}
               textColor="#FFFFFF"
               loading={desvincularMutation.isPending}
               disabled={desvincularMutation.isPending}
-              onPress={handleConfirmDesvincular}
+              onPress={() => handleConfirmDesvincular("AMBOS")}
             >
               Desvincular
             </Button>
@@ -463,7 +536,6 @@ export default function LotacaoRotaScreen() {
         </Dialog>
       </Portal>
 
-      {/* Dialog: Erro 409 Conflict (Van Lotada) */}
       <LotacaoConflitoDialog
         conflito={lotacaoConflito}
         onDismiss={() => setLotacaoConflito(null)}
@@ -626,20 +698,6 @@ const styles = StyleSheet.create({
   boldText: {
     fontWeight: "700",
     color: colors.secondary,
-  },
-  lotadaWarningBox: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    backgroundColor: "#FEE2E2",
-    padding: 10,
-    borderRadius: 10,
-    marginBottom: 10,
-  },
-  lotadaWarningText: {
-    flex: 1,
-    color: "#991B1B",
-    fontWeight: "700",
   },
   pickerScroll: {
     maxHeight: 280,

@@ -76,7 +76,9 @@ const gerarHtmlMapa = (pontos) => {
       pontos.forEach((p) => {
         let cls = "pin-parada";
         let label = String(p.ordem || "•");
-        let titulo = p.alunoNome || "Parada";
+        let titulo = p.apelidoEndereco
+          ? (p.alunoNome || "Parada") + " (" + p.apelidoEndereco + ")"
+          : p.alunoNome || "Parada";
         let subtitulo = p.endereco || "";
 
         if (p.tipo === "INICIO") {

@@ -25,6 +25,10 @@ import ErrorState from "../../../components/ErrorState";
 import AlunoCard from "../../../components/alunos/AlunoCard";
 import VincularRotaDialog from "../../../components/alunos/VincularRotaDialog";
 import LotacaoConflitoDialog from "../../../components/alunos/LotacaoConflitoDialog";
+import {
+  extrairVinculosEfetivos,
+  modalidadeEfetivaDoAluno,
+} from "../../../constants";
 import { abrirWhatsApp } from "../../../utils/whatsapp";
 import { mensagemContatoResponsavel } from "../../../utils/mensagens";
 
@@ -63,9 +67,9 @@ export default function AlunosListScreen() {
     const termo = searchQuery.trim().toLowerCase();
     return alunos.filter((aluno) => {
       if (filtroAtivo === "SEM_ROTA") {
-        if (aluno.rotaIda || aluno.rotaVolta) return false;
+        if (extrairVinculosEfetivos(aluno).length > 0) return false;
       } else if (filtroAtivo !== "TODOS") {
-        if (aluno.modalidade !== filtroAtivo) return false;
+        if (modalidadeEfetivaDoAluno(aluno) !== filtroAtivo) return false;
       }
 
       if (!termo) return true;
@@ -173,6 +177,7 @@ export default function AlunosListScreen() {
           renderItem={({ item }) => (
             <AlunoCard
               aluno={item}
+              rotas={rotas}
               onPress={handleOpenDetalhe}
               onVincularRota={(aluno) => setAlunoParaVincular(aluno)}
               onWhatsApp={handleWhatsAppResponsavel}

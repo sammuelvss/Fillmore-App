@@ -12,26 +12,33 @@ export const montarLinkCancelamentoWeb = ({
   alunoId,
   alunoNome,
   turno = "MANHA",
+  sentido = "AMBOS",
 } = {}) => {
   if (!alunoId) return "";
   const nomeCurto = encodeURIComponent(primeiroNome(alunoNome));
   const turnoLimpo = encodeURIComponent(String(turno || "MANHA").toUpperCase());
-  return `https://sammuelvss.github.io/Fillmore-App/cancelar.html?a=${encodeURIComponent(String(alunoId))}&n=${nomeCurto}&t=${turnoLimpo}`;
+  const sentidoLimpo = encodeURIComponent(String(sentido || "AMBOS").toUpperCase());
+  return `https://sammuelvss.github.io/Fillmore-App/cancelar.html?a=${encodeURIComponent(String(alunoId))}&n=${nomeCurto}&t=${turnoLimpo}&s=${sentidoLimpo}`;
 };
 
 export const mensagemVanChegando = ({
   alunoId,
   alunoNome,
   turno,
+  sentido = "IDA",
   motoristaNome,
 } = {}) => {
   const aluno = primeiroNome(alunoNome);
   const motorista = motoristaNome ? ` (${motoristaNome})` : "";
-  const link = montarLinkCancelamentoWeb({ alunoId, alunoNome, turno });
+  const ehVolta = String(sentido || "IDA").toUpperCase() === "VOLTA";
+  const link = montarLinkCancelamentoWeb({ alunoId, alunoNome, turno, sentido });
   const blocoLink = link
-    ? `\n\nCaso ${aluno} não vá hoje, toque neste link para avisar e atualizar a rota do motorista automaticamente:\n${link}`
+    ? `\n\nCaso ${aluno} não vá nesta viagem hoje, toque neste link para avisar e atualizar a rota do motorista automaticamente:\n${link}`
     : "";
-  return `Olá! A van escolar${motorista} está chegando para o embarque de ${aluno}. Por favor, aguarde no ponto combinado.${blocoLink}`;
+  if (ehVolta) {
+    return `Olá! A van escolar${motorista} está chegando para entregar ${aluno} no endereço combinado.${blocoLink}`;
+  }
+  return `Olá! A van escolar${motorista} está chegando para buscar ${aluno}. Por favor, aguarde no ponto combinado.${blocoLink}`;
 };
 
 export const mensagemInicioRota = ({
@@ -39,17 +46,20 @@ export const mensagemInicioRota = ({
   alunoNome,
   rotaNome,
   turno,
+  sentido = "IDA",
   motoristaNome,
 } = {}) => {
   const aluno = primeiroNome(alunoNome);
   const motorista = motoristaNome ? ` (${motoristaNome})` : "";
   const turnoTexto = turno === "TARDE" ? "da tarde" : "da manhã";
+  const ehVolta = String(sentido || "IDA").toUpperCase() === "VOLTA";
+  const sentidoTexto = ehVolta ? "de volta (entrega)" : "de ida (busca)";
   const rotaTexto = rotaNome ? ` "${rotaNome}"` : "";
-  const link = montarLinkCancelamentoWeb({ alunoId, alunoNome, turno });
+  const link = montarLinkCancelamentoWeb({ alunoId, alunoNome, turno, sentido });
   const blocoLink = link
-    ? `\n\nCaso ${aluno} não vá hoje, toque neste link para avisar e atualizar a rota do motorista automaticamente:\n${link}`
+    ? `\n\nCaso ${aluno} não vá hoje, toque neste link para avisar (só ida, só volta ou dia todo) e atualizar a rota automaticamente:\n${link}`
     : "";
-  return `Olá! A van escolar${motorista} acabou de iniciar a rota ${turnoTexto}${rotaTexto} para buscar/entregar ${aluno}.${blocoLink}`;
+  return `Olá! A van escolar${motorista} acabou de iniciar o trajeto ${sentidoTexto} da rota ${turnoTexto}${rotaTexto} para ${aluno}.${blocoLink}`;
 };
 
 export const mensagemCobrancaPix = ({

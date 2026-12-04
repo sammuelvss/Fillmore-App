@@ -22,6 +22,12 @@ import { colors } from "../../../theme";
 import {
   MODALIDADES,
   STATUS_MENSALIDADE,
+  extrairVinculosEfetivos,
+  formatarDiasRegraAgenda,
+  formatarDiasRotaCurto,
+  formatarSentidoRegra,
+  formatarTurnoRegra,
+  modalidadeEfetivaDoAluno,
   resolverStatusMensalidade,
 } from "../../../constants";
 import { formatarDataBR, formatarMoeda } from "../../../utils/format";
@@ -66,6 +72,7 @@ export default function AlunoDetalheScreen() {
   const setAlunoAtivo = useAppStore((state) => state.setAlunoAtivo);
 
   const [vincularVisible, setVincularVisible] = useState(false);
+  const [rotaInicialVinculoId, setRotaInicialVinculoId] = useState(null);
   const [lotacaoConflito, setLotacaoConflito] = useState(null);
   const [confirmDeleteVisible, setConfirmDeleteVisible] = useState(false);
   const [pagandoId, setPagandoId] = useState(null);
@@ -109,7 +116,8 @@ export default function AlunoDetalheScreen() {
     );
   }
 
-  const mod = MODALIDADES[aluno.modalidade] || MODALIDADES.IDA_E_VOLTA;
+  const modKey = modalidadeEfetivaDoAluno(aluno);
+  const mod = MODALIDADES[modKey] || MODALIDADES.IDA_E_VOLTA;
   const responsavelNome =
     aluno.responsavel?.usuario?.nome ||
     aluno.nomeContatoEntrega ||
@@ -271,7 +279,10 @@ export default function AlunoDetalheScreen() {
           <Button
             mode="contained"
             icon="bus-stop"
-            onPress={() => setVincularVisible(true)}
+            onPress={() => {
+              setRotaInicialVinculoId(null);
+              setVincularVisible(true);
+            }}
             buttonColor={colors.primary}
             textColor={colors.text}
             style={styles.primaryBtn}
@@ -357,93 +368,172 @@ export default function AlunoDetalheScreen() {
         <Divider style={styles.divider} />
 
         <View style={styles.addressBlock}>
-          <View style={styles.addressItem}>
-            <MaterialCommunityIcons
-              name="home-export-outline"
-              size={20}
-              color={colors.success}
-            />
-            <View style={{ flex: 1 }}>
-              <Text variant="labelSmall" style={styles.addressLabel}>
-                ENDEREÇO DE EMBARQUE (MANHÃ)
-              </Text>
-              <Text variant="bodyMedium" style={styles.addressValue}>
-                {aluno.enderecoEmbarque || "Não informado"}
-              </Text>
+          {modKey !== "APENAS_VOLTA" || Boolean(aluno.enderecoEmbarque) ? (
+            <View style={styles.addressItem}>
+              <MaterialCommunityIcons
+                name="home-export-outline"
+                size={20}
+                color={colors.success}
+              />
+              <View style={{ flex: 1 }}>
+                <Text variant="labelSmall" style={styles.addressLabel}>
+                  ENDEREÇO PADRÃO DE IDA (BUSCA)
+                </Text>
+                <Text variant="bodyMedium" style={styles.addressValue}>
+                  {aluno.enderecoEmbarque || "Não informado"}
+                </Text>
+              </View>
             </View>
-          </View>
+          ) : null}
 
-          <View style={styles.addressItem}>
-            <MaterialCommunityIcons
-              name="home-import-outline"
-              size={20}
-              color={colors.info}
-            />
-            <View style={{ flex: 1 }}>
-              <Text variant="labelSmall" style={styles.addressLabel}>
-                ENDEREÇO DE DESEMBARQUE (TARDE)
-              </Text>
-              <Text variant="bodyMedium" style={styles.addressValue}>
-                {aluno.enderecoDesembarque || "Não informado"}
-              </Text>
+          {modKey !== "APENAS_IDA" || Boolean(aluno.enderecoDesembarque) ? (
+            <View style={styles.addressItem}>
+              <MaterialCommunityIcons
+                name="home-import-outline"
+                size={20}
+                color={colors.info}
+              />
+              <View style={{ flex: 1 }}>
+                <Text variant="labelSmall" style={styles.addressLabel}>
+                  ENDEREÇO PADRÃO DE VOLTA (ENTREGA)
+                </Text>
+                <Text variant="bodyMedium" style={styles.addressValue}>
+                  {aluno.enderecoDesembarque ||
+                    aluno.enderecoEmbarque ||
+                    "Não informado"}
+                </Text>
+              </View>
             </View>
-          </View>
+          ) : null}
+
+          {Array.isArray(aluno.agendaEnderecos) &&
+          aluno.agendaEnderecos.length > 0 ? (
+            <View style={{ gap: 8, marginTop: 4 }}>
+              <Text variant="labelSmall" style={styles.addressLabel}>
+                EXCEÇÕES POR DIA DA SEMANA (GUARDA COMPARTILHADA)
+              </Text>
+              {aluno.agendaEnderecos.map((regra) => (
+                <View
+                  key={regra.id}
+                  style={{
+                    backgroundColor: "#EFF6FF",
+                    borderRadius: 10,
+                    padding: 10,
+                    borderWidth: 1,
+                    borderColor: "#BFDBFE",
+                    gap: 2,
+                  }}
+                >
+                  <Text
+                    variant="labelSmall"
+                    style={{ fontWeight: "800", color: "#1E40AF" }}
+                  >
+                    {formatarDiasRegraAgenda(regra.diasSemana)} •{" "}
+                    {regra.turno && regra.turno !== "TODOS"
+                      ? `${formatarTurnoRegra(regra.turno)} • `
+                      : ""}
+                    {formatarSentidoRegra(regra.sentido)}
+                    {regra.apelido ? ` • ${regra.apelido}` : ""}
+                  </Text>
+                  <Text
+                    variant="bodySmall"
+                    style={{ color: colors.text, fontWeight: "600" }}
+                  >
+                    {regra.endereco}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          ) : null}
         </View>
 
         <Divider style={styles.divider} />
 
         <View style={styles.rotasStatusList}>
-          <View style={styles.rotaStatusItem}>
-            <View style={{ flex: 1 }}>
-              <Text variant="labelSmall" style={styles.addressLabel}>
-                ROTA DE IDA (MANHÃ)
-              </Text>
-              <Text variant="titleSmall" style={styles.rotaStatusName}>
-                {aluno.rotaIda?.nome || "Não vinculada"}
-              </Text>
-            </View>
-            {aluno.rotaIdaId ? (
-              <Button
-                mode="text"
-                compact
-                textColor={colors.error}
-                onPress={() =>
-                  desvincularMutation.mutate({
-                    rotaId: aluno.rotaIdaId,
-                    alunoId: aluno.id,
-                  })
-                }
-              >
-                Desvincular
-              </Button>
-            ) : null}
-          </View>
-
-          <View style={styles.rotaStatusItem}>
-            <View style={{ flex: 1 }}>
-              <Text variant="labelSmall" style={styles.addressLabel}>
-                ROTA DE VOLTA (TARDE)
-              </Text>
-              <Text variant="titleSmall" style={styles.rotaStatusName}>
-                {aluno.rotaVolta?.nome || "Não vinculada"}
-              </Text>
-            </View>
-            {aluno.rotaVoltaId ? (
-              <Button
-                mode="text"
-                compact
-                textColor={colors.error}
-                onPress={() =>
-                  desvincularMutation.mutate({
-                    rotaId: aluno.rotaVoltaId,
-                    alunoId: aluno.id,
-                  })
-                }
-              >
-                Desvincular
-              </Button>
-            ) : null}
-          </View>
+          {(() => {
+            const vinculos = extrairVinculosEfetivos(aluno);
+            if (vinculos.length === 0) {
+              return (
+                <Text variant="bodySmall" style={{ color: colors.textSecondary }}>
+                  Este aluno ainda não está vinculado a nenhuma rota escolar. Toque
+                  em &quot;Vincular a uma rota&quot; acima.
+                </Text>
+              );
+            }
+            return vinculos.map((v) => {
+              const rotaObj =
+                rotas.find((r) => String(r.id) === String(v.rotaId)) ||
+                (String(aluno.rotaIda?.id) === String(v.rotaId)
+                  ? aluno.rotaIda
+                  : null) ||
+                (String(aluno.rotaVolta?.id) === String(v.rotaId)
+                  ? aluno.rotaVolta
+                  : null);
+              const sentidoTexto =
+                v.ida && v.volta
+                  ? "Ida e Volta"
+                  : v.ida
+                    ? "Só Ida"
+                    : "Só Volta";
+              const diasTexto =
+                Array.isArray(v.diasSemana) && v.diasSemana.length > 0
+                  ? formatarDiasRegraAgenda(v.diasSemana)
+                  : formatarDiasRotaCurto(rotaObj?.diasSemana);
+              return (
+                <View key={v.rotaId} style={styles.rotaStatusItem}>
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Text variant="labelSmall" style={styles.addressLabel}>
+                      {rotaObj?.turno === "TARDE"
+                        ? "TURNO DA TARDE"
+                        : rotaObj?.turno === "MANHA"
+                          ? "TURNO DA MANHÃ"
+                          : "ROTA ESCOLAR"}{" "}
+                      • {sentidoTexto.toUpperCase()} • {diasTexto}
+                    </Text>
+                    <Text variant="titleSmall" style={styles.rotaStatusName}>
+                      {rotaObj?.nome || "Rota vinculada"}
+                    </Text>
+                    {v.enderecoIda ? (
+                      <Text variant="labelSmall" style={{ color: "#4338CA", fontWeight: "700" }}>
+                        📍 Ida nesta rota: {v.enderecoIda}
+                      </Text>
+                    ) : null}
+                    {v.enderecoVolta ? (
+                      <Text variant="labelSmall" style={{ color: "#4338CA", fontWeight: "700" }}>
+                        📍 Volta nesta rota: {v.enderecoVolta}
+                      </Text>
+                    ) : null}
+                  </View>
+                  <View style={{ flexDirection: "row", alignItems: "center" }}>
+                    <Button
+                      mode="text"
+                      compact
+                      textColor={colors.secondary}
+                      onPress={() => {
+                        setRotaInicialVinculoId(v.rotaId);
+                        setVincularVisible(true);
+                      }}
+                    >
+                      Editar
+                    </Button>
+                    <Button
+                      mode="text"
+                      compact
+                      textColor={colors.error}
+                      onPress={() =>
+                        desvincularMutation.mutate({
+                          rotaId: v.rotaId,
+                          alunoId: aluno.id,
+                        })
+                      }
+                    >
+                      Desvincular
+                    </Button>
+                  </View>
+                </View>
+              );
+            });
+          })()}
         </View>
       </Surface>
 
@@ -592,8 +682,12 @@ export default function AlunoDetalheScreen() {
         visible={vincularVisible}
         aluno={aluno}
         rotas={rotas}
+        rotaInicialId={rotaInicialVinculoId}
         capacidadePadrao={user?.motorista?.capacidadeVan || 15}
-        onDismiss={() => setVincularVisible(false)}
+        onDismiss={() => {
+          setVincularVisible(false);
+          setRotaInicialVinculoId(null);
+        }}
         onLotacaoConflito={(info) => setLotacaoConflito(info)}
       />
 

@@ -21,7 +21,13 @@ import {
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { colors } from "../../../theme";
-import { TURNOS } from "../../../constants";
+import {
+  DIAS_PADRAO_ROTA,
+  DIAS_SEMANA,
+  TURNOS,
+  formatarDiasRotaCurto,
+  normalizarDiasRota,
+} from "../../../constants";
 import {
   useRotaDetailQuery,
   useCreateRotaMutation,
@@ -56,6 +62,7 @@ export default function RotaFormScreen() {
   const [turno, setTurno] = useState(
     params.turno === "TARDE" ? "TARDE" : "MANHA",
   );
+  const [diasSemana, setDiasSemana] = useState(DIAS_PADRAO_ROTA);
   const [pontoInicialLat, setPontoInicialLat] = useState(
     params.pontoInicialLat ? String(params.pontoInicialLat) : "",
   );
@@ -106,6 +113,7 @@ export default function RotaFormScreen() {
     );
     setNome(nomeLimpo);
     setTurno(rotaDetalhe.turno === "TARDE" ? "TARDE" : "MANHA");
+    setDiasSemana(normalizarDiasRota(rotaDetalhe.diasSemana, true));
 
     const latIni = rotaDetalhe.pontoInicialLat;
     const lngIni = rotaDetalhe.pontoInicialLng;
@@ -188,10 +196,23 @@ export default function RotaFormScreen() {
     return Number.isNaN(parsed) ? NaN : parsed;
   };
 
+  const toggleDiaRota = (diaValor) => {
+    setDiasSemana((prev) =>
+      prev.includes(diaValor)
+        ? prev.filter((d) => d !== diaValor)
+        : [...prev, diaValor].sort((a, b) => a - b),
+    );
+    if (formError) setFormError("");
+  };
+
   const handleNextStep1 = () => {
     setFormError("");
     if (!nome.trim() || nome.trim().length < 3) {
       setFormError("Informe o nome da rota escolar (mínimo 3 caracteres).");
+      return;
+    }
+    if (diasSemana.length === 0) {
+      setFormError("Selecione pelo menos um dia da semana em que esta rota funciona.");
       return;
     }
     setEtapa(2);
@@ -268,6 +289,7 @@ export default function RotaFormScreen() {
     const payload = {
       nome: nome.trim(),
       turno,
+      diasSemana,
       pontoInicialLat: Number.isNaN(latIni) ? null : latIni,
       pontoInicialLng: Number.isNaN(lngIni) ? null : lngIni,
       pontoFinalLat: Number.isNaN(latFim) ? null : latFim,
@@ -365,7 +387,7 @@ export default function RotaFormScreen() {
               />
 
               <Text variant="labelLarge" style={styles.fieldLabel}>
-                Turno da Viagem *
+                Turno Escolar da Rota *
               </Text>
               <SegmentedButtons
                 value={turno}
@@ -373,17 +395,52 @@ export default function RotaFormScreen() {
                 buttons={[
                   {
                     value: "MANHA",
-                    label: "Manhã (Ida)",
+                    label: "Manhã",
                     icon: "weather-sunny",
                   },
                   {
                     value: "TARDE",
-                    label: "Tarde (Volta)",
+                    label: "Tarde",
                     icon: "weather-sunset",
                   },
                 ]}
                 style={styles.segmented}
               />
+
+              <Text variant="labelLarge" style={styles.fieldLabel}>
+                Dias de Funcionamento da Rota *
+              </Text>
+              <Text variant="bodySmall" style={styles.helperCopy}>
+                Padrão: Seg a Sex. Para rotas extras (ex.: cursinho na terça e
+                quinta), deixe apenas os dias correspondentes marcados.
+              </Text>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginBottom: 12 }}>
+                {DIAS_SEMANA.slice(0, 6).map((d) => {
+                  const sel = diasSemana.includes(d.value);
+                  return (
+                    <Chip
+                      key={d.value}
+                      compact
+                      selected={sel}
+                      onPress={() => toggleDiaRota(d.value)}
+                      style={{
+                        backgroundColor: sel
+                          ? colors.primaryLight
+                          : colors.surfaceVariant,
+                        borderWidth: sel ? 1 : 0,
+                        borderColor: colors.primaryDark,
+                      }}
+                      textStyle={
+                        sel
+                          ? { fontWeight: "800", color: colors.secondary }
+                          : undefined
+                      }
+                    >
+                      {d.short}
+                    </Chip>
+                  );
+                })}
+              </View>
 
               {formError ? (
                 <HelperText type="error" visible style={styles.errorText}>
@@ -427,8 +484,8 @@ export default function RotaFormScreen() {
                 2. Pontos Inicial e Final
               </Text>
               <Text variant="bodySmall" style={styles.helperCopy}>
-                Escolha um bairro de Recife ou digite o endereço para calcular
-                as coordenadas no mapa automaticamente.
+                Na Ida a van parte do Ponto Inicial até a Escola; na Volta ela
+                sai automaticamente da Escola entregando os alunos.
               </Text>
 
               <TextInput
@@ -640,10 +697,10 @@ export default function RotaFormScreen() {
                   />
                   <View style={{ flex: 1 }}>
                     <Text variant="labelSmall" style={styles.reviewLabel}>
-                      TURNO
+                      TURNO E DIAS DE AULA
                     </Text>
                     <Text variant="bodyLarge" style={styles.reviewValue}>
-                      {turnoInfo.label}
+                      {turnoInfo.label} • {formatarDiasRotaCurto(diasSemana)}
                     </Text>
                   </View>
                 </View>

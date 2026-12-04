@@ -5,6 +5,7 @@ import {
   Chip,
   Dialog,
   Portal,
+  SegmentedButtons,
   Surface,
   Text,
   TextInput,
@@ -23,7 +24,15 @@ import {
 } from "../../hooks/useOperacao";
 import { useMensalidadesQuery } from "../../hooks/useMensalidades";
 import { TIPO_AVISO_META } from "../operacao/helpers";
-import { resolverStatusMensalidade } from "../../constants";
+import {
+  MODALIDADES,
+  alunoVinculadoNaRota,
+  formatarDiasRegraAgenda,
+  modalidadeEfetivaDoAluno,
+  resolverEnderecoDoDia,
+  resolverStatusMensalidade,
+  rotaOperaNaData,
+} from "../../constants";
 import { horaAtualLocal } from "../../utils/format";
 import { abrirWhatsApp } from "../../utils/whatsapp";
 import { mensagemVanChegando } from "../../utils/mensagens";
@@ -31,13 +40,90 @@ import { useAppStore } from "../../store/useAppStore";
 
 export default function AlunoChecklistItem({
   aluno,
+  rota = null,
+  rotasDoMotorista = [],
   turno,
+  sentido = "IDA",
   dataHoje,
   motoristaNome,
   onStatusChange,
   onAtrasoChange,
 }) {
   const showSnackbar = useAppStore((s) => s.showSnackbar);
+  const sentidoAtivo = String(sentido || "IDA").toUpperCase() === "VOLTA" ? "VOLTA" : "IDA";
+  const ehVolta = sentidoAtivo === "VOLTA";
+
+  const vincNestaRota = useMemo(
+    () => (rota ? alunoVinculadoNaRota(aluno, rota.id) : null),
+    [aluno, rota],
+  );
+
+  const modalidadeNaRota = useMemo(() => {
+    if (vincNestaRota?.vinculado) {
+      if (vincNestaRota.ida && vincNestaRota.volta) return "IDA_E_VOLTA";
+      if (vincNestaRota.ida) return "APENAS_IDA";
+      if (vincNestaRota.volta) return "APENAS_VOLTA";
+    }
+    return modalidadeEfetivaDoAluno(aluno);
+  }, [vincNestaRota, aluno]);
+
+  const modInfo = MODALIDADES[modalidadeNaRota] || MODALIDADES.IDA_E_VOLTA;
+
+  // Calcula exatamente quais sentidos e turnos o aluno realmente tem programados hoje
+  const programacaoHoje = useMemo(() => {
+    const listaRotas =
+      Array.isArray(rotasDoMotorista) && rotasDoMotorista.length > 0
+        ? rotasDoMotorista
+        : rota
+          ? [rota]
+          : [];
+
+    let idaManha = false;
+    let voltaManha = false;
+    let idaTarde = false;
+    let voltaTarde = false;
+
+    for (const r of listaRotas) {
+      if (!rotaOperaNaData(r, dataHoje)) continue;
+      const v = alunoVinculadoNaRota(aluno, r.id, null, dataHoje);
+      if (!v.vinculado) continue;
+      if (r.turno === "TARDE") {
+        if (v.ida) idaTarde = true;
+        if (v.volta) voltaTarde = true;
+      } else {
+        if (v.ida) idaManha = true;
+        if (v.volta) voltaManha = true;
+      }
+    }
+
+    const idaNesteTurno = turno === "TARDE" ? idaTarde : idaManha;
+    const voltaNesteTurno = turno === "TARDE" ? voltaTarde : voltaManha;
+    const idaOutroTurno = turno === "TARDE" ? idaManha : idaTarde;
+    const voltaOutroTurno = turno === "TARDE" ? voltaManha : voltaTarde;
+
+    const temAmbosNesteTurno = idaNesteTurno && voltaNesteTurno;
+    const ehParCruzadoEntreTurnos =
+      (idaNesteTurno && !voltaNesteTurno && voltaOutroTurno && !idaOutroTurno) ||
+      (!idaNesteTurno && voltaNesteTurno && idaOutroTurno && !voltaOutroTurno);
+
+    const sentidoUnicoNesteTurno =
+      idaNesteTurno && !voltaNesteTurno
+        ? "IDA"
+        : !idaNesteTurno && voltaNesteTurno
+          ? "VOLTA"
+          : sentidoAtivo;
+
+    return {
+      idaNesteTurno,
+      voltaNesteTurno,
+      idaOutroTurno,
+      voltaOutroTurno,
+      temAmbosNesteTurno,
+      ehParCruzadoEntreTurnos,
+      podeEscolherSentido: temAmbosNesteTurno || ehParCruzadoEntreTurnos,
+      sentidoUnicoNesteTurno,
+    };
+  }, [rotasDoMotorista, rota, aluno, dataHoje, turno, sentidoAtivo]);
 
   const presencasQuery = usePresencasQuery(aluno?.id);
   const viagensQuery = useViagensQuery(aluno?.id);
@@ -52,21 +138,38 @@ export default function AlunoChecklistItem({
 
   const [otimistaEmbarcou, setOtimistaEmbarcou] = useState(null);
   const [dialogAusencia, setDialogAusencia] = useState(false);
+  const [sentidoAusencia, setSentidoAusencia] = useState(sentidoAtivo);
   const [motivoAusencia, setMotivoAusencia] = useState("");
 
-  // Presença registrada para hoje no turno selecionado
+  useEffect(() => {
+    setSentidoAusencia(
+      programacaoHoje.podeEscolherSentido
+        ? sentidoAtivo
+        : programacaoHoje.sentidoUnicoNesteTurno,
+    );
+  }, [
+    sentidoAtivo,
+    programacaoHoje.podeEscolherSentido,
+    programacaoHoje.sentidoUnicoNesteTurno,
+  ]);
+
+  // Presença registrada para hoje no turno + sentido selecionados
   const presencaHoje = useMemo(() => {
     const lista = Array.isArray(presencasQuery.data) ? presencasQuery.data : [];
     return (
-      lista.find(
-        (p) =>
-          String(p.data).slice(0, 10) === dataHoje && p.turno === turno,
-      ) || null
+      lista.find((p) => {
+        const pSentido = String(p.sentido || "IDA").toUpperCase();
+        return (
+          String(p.data).slice(0, 10) === dataHoje &&
+          p.turno === turno &&
+          pSentido === sentidoAtivo
+        );
+      }) || null
     );
-  }, [presencasQuery.data, dataHoje, turno]);
+  }, [presencasQuery.data, dataHoje, turno, sentidoAtivo]);
 
-  // Viagem cancelada para hoje no turno selecionado (ou AMBOS)
-  const viagemCanceladaHoje = useMemo(() => {
+  // Viagens canceladas hoje neste turno (ou AMBOS)
+  const registroViagemHoje = useMemo(() => {
     const lista = Array.isArray(viagensQuery.data) ? viagensQuery.data : [];
     return (
       lista.find(
@@ -76,6 +179,19 @@ export default function AlunoChecklistItem({
       ) || null
     );
   }, [viagensQuery.data, dataHoje, turno]);
+
+  const sentidoCanceladoHoje = registroViagemHoje
+    ? String(registroViagemHoje.sentidoCancelado || "AMBOS").toUpperCase()
+    : null;
+
+  const ausenteNesteSentido = Boolean(
+    registroViagemHoje &&
+      (sentidoCanceladoHoje === sentidoAtivo || sentidoCanceladoHoje === "AMBOS"),
+  );
+
+  const ausenteSoNoOutroSentido = Boolean(
+    registroViagemHoje && !ausenteNesteSentido,
+  );
 
   // Mensalidades em atraso deste aluno
   const atrasadasCount = useMemo(() => {
@@ -88,22 +204,21 @@ export default function AlunoChecklistItem({
 
   useEffect(() => {
     setOtimistaEmbarcou(null);
-  }, [presencaHoje?.id, presencaHoje?.embarcou, turno, dataHoje]);
+  }, [presencaHoje?.id, presencaHoje?.embarcou, turno, sentidoAtivo, dataHoje]);
 
   const embarcouEfetivo =
     otimistaEmbarcou !== null
       ? otimistaEmbarcou
       : Boolean(presencaHoje?.embarcou);
-  const ausenteHoje = Boolean(viagemCanceladaHoje);
 
   useEffect(() => {
     if (aluno?.id && onStatusChange) {
       onStatusChange(aluno.id, {
-        embarcou: !ausenteHoje && embarcouEfetivo,
-        ausente: ausenteHoje,
+        embarcou: !ausenteNesteSentido && embarcouEfetivo,
+        ausente: ausenteNesteSentido,
       });
     }
-  }, [aluno?.id, embarcouEfetivo, ausenteHoje, onStatusChange]);
+  }, [aluno?.id, embarcouEfetivo, ausenteNesteSentido, onStatusChange]);
 
   useEffect(() => {
     if (aluno?.id && onAtrasoChange) {
@@ -111,10 +226,10 @@ export default function AlunoChecklistItem({
     }
   }, [aluno?.id, atrasadasCount, onAtrasoChange]);
 
-  const enderecoTurno =
-    turno === "TARDE"
-      ? aluno?.enderecoDesembarque || aluno?.enderecoEmbarque
-      : aluno?.enderecoEmbarque || aluno?.enderecoDesembarque;
+  const infoEnderecoHoje = useMemo(
+    () => resolverEnderecoDoDia(aluno, dataHoje, sentidoAtivo, rota),
+    [aluno, dataHoje, sentidoAtivo, rota],
+  );
 
   const telefoneResponsavel =
     aluno?.telefoneContatoEntrega ||
@@ -125,6 +240,7 @@ export default function AlunoChecklistItem({
     const proximo = !embarcouEfetivo;
     const horario = horaAtualLocal();
     setOtimistaEmbarcou(proximo);
+    const verboOk = ehVolta ? "Entrega" : "Embarque";
 
     try {
       if (!presencaHoje) {
@@ -133,14 +249,15 @@ export default function AlunoChecklistItem({
           data: {
             data: dataHoje,
             turno,
+            sentido: sentidoAtivo,
             embarcou: proximo,
             horarioEmbarque: proximo ? horario : null,
           },
         });
         showSnackbar(
           proximo
-            ? `Embarque de ${aluno.nome} registrado`
-            : `Falta de ${aluno.nome} registrada`,
+            ? `${verboOk} de ${aluno.nome} registrado`
+            : `Desmarcado para ${aluno.nome}`,
           "success",
           {
             label: "Desfazer",
@@ -162,14 +279,15 @@ export default function AlunoChecklistItem({
           alunoId: aluno.id,
           presencaId: presencaHoje.id,
           data: {
+            sentido: sentidoAtivo,
             embarcou: proximo,
             horarioEmbarque: proximo ? horario : null,
           },
         });
         showSnackbar(
           proximo
-            ? `Embarque de ${aluno.nome} confirmado`
-            : `Embarque de ${aluno.nome} desmarcado`,
+            ? `${verboOk} de ${aluno.nome} confirmado`
+            : `${verboOk} de ${aluno.nome} desmarcado`,
           "success",
           {
             label: "Desfazer",
@@ -193,9 +311,10 @@ export default function AlunoChecklistItem({
   };
 
   const handleAvisarVanChegando = async () => {
-    const textoNotif =
-      TIPO_AVISO_META?.VAN_CHEGANDO?.sugestao ||
-      "A van está chegando ao ponto de embarque.";
+    const textoNotif = ehVolta
+      ? "A van está chegando para entregar o aluno no endereço combinado."
+      : TIPO_AVISO_META?.VAN_CHEGANDO?.sugestao ||
+        "A van está chegando ao ponto de embarque.";
 
     criarNotificacao.mutate({
       alunoId: aluno.id,
@@ -211,6 +330,7 @@ export default function AlunoChecklistItem({
         alunoId: aluno.id,
         alunoNome: aluno.nome,
         turno,
+        sentido: sentidoAtivo,
         motoristaNome,
       }),
     );
@@ -218,20 +338,47 @@ export default function AlunoChecklistItem({
 
   const handleConfirmarAusencia = async () => {
     const motivoLimpo = motivoAusencia.trim() || undefined;
+    const sentidoParaSalvar = programacaoHoje.podeEscolherSentido
+      ? sentidoAusencia
+      : programacaoHoje.sentidoUnicoNesteTurno;
     setDialogAusencia(false);
     setMotivoAusencia("");
+
+    let turnoParaSalvar = turno;
+    if (sentidoParaSalvar === "AMBOS") {
+      turnoParaSalvar = "AMBOS";
+    } else if (
+      sentidoParaSalvar === "IDA" &&
+      !programacaoHoje.idaNesteTurno &&
+      programacaoHoje.idaOutroTurno
+    ) {
+      turnoParaSalvar = turno === "MANHA" ? "TARDE" : "MANHA";
+    } else if (
+      sentidoParaSalvar === "VOLTA" &&
+      !programacaoHoje.voltaNesteTurno &&
+      programacaoHoje.voltaOutroTurno
+    ) {
+      turnoParaSalvar = turno === "MANHA" ? "TARDE" : "MANHA";
+    }
 
     try {
       const criada = await cancelarViagem.mutateAsync({
         alunoId: aluno.id,
         data: {
           data: dataHoje,
-          turnoCancelado: turno,
+          turnoCancelado: turnoParaSalvar,
+          sentidoCancelado: sentidoParaSalvar,
           motivoCancelamento: motivoLimpo,
         },
       });
       if (criada?.id) {
-        showSnackbar(`${aluno.nome} marcado(a) como ausente hoje`, "info", {
+        const desc =
+          sentidoParaSalvar === "IDA"
+            ? "só na ida"
+            : sentidoParaSalvar === "VOLTA"
+              ? "só na volta"
+              : "na ida e na volta";
+        showSnackbar(`${aluno.nome} ausente hoje (${desc})`, "info", {
           label: "Desfazer",
           onPress: () =>
             removerViagem.mutate({
@@ -246,10 +393,10 @@ export default function AlunoChecklistItem({
   };
 
   const handleReativarViagem = () => {
-    if (!viagemCanceladaHoje?.id) return;
+    if (!registroViagemHoje?.id) return;
     removerViagem.mutate({
       alunoId: aluno.id,
-      viagemId: viagemCanceladaHoje.id,
+      viagemId: registroViagemHoje.id,
     });
   };
 
@@ -258,41 +405,109 @@ export default function AlunoChecklistItem({
     atualizarPresenca.isPending ||
     removerPresenca.isPending;
 
+  const textoBadgeAusente =
+    sentidoCanceladoHoje === "IDA"
+      ? "Não vai na Ida"
+      : sentidoCanceladoHoje === "VOLTA"
+        ? "Não vai na Volta"
+        : "Não vai hoje";
+
   return (
     <Surface
       style={[
         styles.card,
-        ausenteHoje && styles.cardAusente,
-        !ausenteHoje && embarcouEfetivo && styles.cardEmbarcou,
+        ausenteNesteSentido && styles.cardAusente,
+        !ausenteNesteSentido && embarcouEfetivo && styles.cardEmbarcou,
       ]}
       elevation={1}
     >
       <View style={styles.topRow}>
         <View style={{ flex: 1 }}>
-          <Text
-            variant="titleMedium"
-            style={[styles.nome, ausenteHoje && styles.nomeAusente]}
-          >
-            {aluno.nome}
-          </Text>
+          <View style={styles.nameBadgesRow}>
+            <Text
+              variant="titleMedium"
+              style={[styles.nome, ausenteNesteSentido && styles.nomeAusente]}
+            >
+              {aluno.nome}
+            </Text>
+            {modalidadeNaRota !== "IDA_E_VOLTA" ? (
+              <Chip
+                compact
+                style={{ backgroundColor: modInfo.bg }}
+                textStyle={{
+                  color: modInfo.text,
+                  fontSize: 10,
+                  fontWeight: "800",
+                }}
+              >
+                {modInfo.shortLabel}
+              </Chip>
+            ) : null}
+            {Array.isArray(vincNestaRota?.diasSemana) &&
+            vincNestaRota.diasSemana.length > 0 ? (
+              <Chip
+                compact
+                style={{ backgroundColor: "#F1F5F9" }}
+                textStyle={{
+                  color: colors.secondary,
+                  fontSize: 10,
+                  fontWeight: "800",
+                }}
+              >
+                {formatarDiasRegraAgenda(vincNestaRota.diasSemana)}
+              </Chip>
+            ) : null}
+          </View>
           <Text variant="bodySmall" style={styles.escola}>
             {aluno.escola}
           </Text>
-          {enderecoTurno ? (
+
+          {infoEnderecoHoje.isEspecial ? (
+            <View
+              style={[
+                styles.especialBox,
+                infoEnderecoHoje.isUrgencia && styles.urgenciaBox,
+                infoEnderecoHoje.isEnderecoDaRota && styles.daRotaBox,
+              ]}
+            >
+              <Text
+                variant="labelSmall"
+                style={[
+                  styles.especialTag,
+                  infoEnderecoHoje.isUrgencia && styles.urgenciaTag,
+                  infoEnderecoHoje.isEnderecoDaRota && styles.daRotaTag,
+                ]}
+              >
+                {infoEnderecoHoje.isUrgencia
+                  ? `⚠️ ${infoEnderecoHoje.apelido}`
+                  : infoEnderecoHoje.isEnderecoDaRota
+                    ? `📍 Endereço específico desta rota`
+                    : `📍 Hoje (${infoEnderecoHoje.diaLabel}): ${infoEnderecoHoje.apelido || "Endereço especial da semana"}`}
+              </Text>
+              <Text
+                variant="bodySmall"
+                style={styles.especialEndereco}
+                numberOfLines={2}
+              >
+                {infoEnderecoHoje.endereco}
+              </Text>
+            </View>
+          ) : infoEnderecoHoje.endereco ? (
             <Text variant="bodySmall" style={styles.endereco} numberOfLines={1}>
-              {enderecoTurno}
+              {ehVolta ? "Entrega: " : "Busca: "}
+              {infoEnderecoHoje.endereco}
             </Text>
           ) : null}
         </View>
 
-        {ausenteHoje ? (
+        {ausenteNesteSentido ? (
           <Chip
             compact
             icon="calendar-remove"
             style={styles.ausenteChip}
             textStyle={styles.ausenteChipText}
           >
-            Não vai hoje
+            {textoBadgeAusente}
           </Chip>
         ) : embarcouEfetivo ? (
           <Chip
@@ -301,22 +516,35 @@ export default function AlunoChecklistItem({
             style={styles.embarcouChip}
             textStyle={styles.embarcouChipText}
           >
-            Embarcou{" "}
+            {ehVolta ? "Entregue" : "Embarcou"}
             {presencaHoje?.horarioEmbarque
-              ? `• ${presencaHoje.horarioEmbarque}`
+              ? ` • ${presencaHoje.horarioEmbarque}`
               : ""}
           </Chip>
         ) : null}
       </View>
 
-      {ausenteHoje && viagemCanceladaHoje?.motivoCancelamento ? (
+      {ausenteSoNoOutroSentido ? (
+        <View style={styles.outroSentidoNotice}>
+          <MaterialCommunityIcons
+            name="information-outline"
+            size={15}
+            color="#1E40AF"
+          />
+          <Text variant="labelSmall" style={styles.outroSentidoText}>
+            Ausente apenas na {sentidoCanceladoHoje === "IDA" ? "Ida" : "Volta"}{" "}
+            hoje • Vai normalmente nesta {ehVolta ? "Volta" : "Ida"}
+          </Text>
+        </View>
+      ) : null}
+
+      {ausenteNesteSentido && registroViagemHoje?.motivoCancelamento ? (
         <Text variant="bodySmall" style={styles.motivoText}>
-          Motivo: {viagemCanceladaHoje.motivoCancelamento}
+          Motivo: {registroViagemHoje.motivoCancelamento}
         </Text>
       ) : null}
 
-      {/* Até 3 ações visíveis com alvos >= 48dp e sem esmagar o texto */}
-      {ausenteHoje ? (
+      {ausenteNesteSentido ? (
         <View style={styles.actionsContainer}>
           <Button
             mode="outlined"
@@ -349,7 +577,11 @@ export default function AlunoChecklistItem({
             labelStyle={styles.embarcouBtnLabel}
             style={styles.embarcouBtn}
           >
-            {embarcouEfetivo ? "Embarcado (desmarcar)" : "Embarcou"}
+            {embarcouEfetivo
+              ? `${ehVolta ? "Entregue" : "Embarcado"} (desmarcar)`
+              : ehVolta
+                ? "Confirmar entrega"
+                : "Embarcou"}
           </Button>
 
           <View style={styles.secondaryActionsRow}>
@@ -363,7 +595,6 @@ export default function AlunoChecklistItem({
               contentStyle={styles.btnContent48}
               labelStyle={styles.secondaryBtnLabel}
               style={styles.whatsBtn}
-              accessibilityLabel={`Avisar no WhatsApp que a van está chegando para ${aluno.nome}`}
             >
               Van chegando
             </Button>
@@ -372,7 +603,14 @@ export default function AlunoChecklistItem({
               mode="outlined"
               icon="calendar-remove-outline"
               disabled={cancelarViagem.isPending}
-              onPress={() => setDialogAusencia(true)}
+              onPress={() => {
+                setSentidoAusencia(
+                  programacaoHoje.podeEscolherSentido
+                    ? sentidoAtivo
+                    : programacaoHoje.sentidoUnicoNesteTurno,
+                );
+                setDialogAusencia(true);
+              }}
               textColor={colors.textSecondary}
               contentStyle={styles.btnContent48}
               labelStyle={styles.secondaryBtnLabel}
@@ -392,13 +630,37 @@ export default function AlunoChecklistItem({
         >
           <Dialog.Title>{aluno.nome} não vai hoje?</Dialog.Title>
           <Dialog.Content>
-            <Text variant="bodyMedium" style={styles.dialogDesc}>
-              O aluno ficará marcado como ausente neste turno e sairá do trajeto
-              otimizado de hoje.
-            </Text>
+            {programacaoHoje.podeEscolherSentido ? (
+              <>
+                <Text variant="bodyMedium" style={styles.dialogDesc}>
+                  Escolha se a ausência vale apenas para um sentido ou para a
+                  ida e a volta de hoje:
+                </Text>
+                <SegmentedButtons
+                  value={sentidoAusencia}
+                  onValueChange={setSentidoAusencia}
+                  density="small"
+                  buttons={[
+                    { value: "IDA", label: "Só na Ida" },
+                    { value: "VOLTA", label: "Só na Volta" },
+                    { value: "AMBOS", label: "Ida e Volta" },
+                  ]}
+                  style={{ marginBottom: 12 }}
+                />
+              </>
+            ) : (
+              <Text variant="bodyMedium" style={styles.dialogDesc}>
+                Confirmar ausência de {aluno.nome} na{" "}
+                {programacaoHoje.sentidoUnicoNesteTurno === "VOLTA"
+                  ? "Volta"
+                  : "Ida"}{" "}
+                desta rota hoje?
+              </Text>
+            )}
+
             <TextInput
               label="Motivo (opcional)"
-              placeholder="Ex.: Consulta médica"
+              placeholder="Ex.: Pai leva na ida / Consulta médica"
               mode="outlined"
               maxLength={180}
               value={motivoAusencia}
@@ -454,6 +716,12 @@ const styles = StyleSheet.create({
     alignItems: "flex-start",
     gap: 8,
   },
+  nameBadgesRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: 6,
+  },
   nome: {
     fontWeight: "800",
     color: colors.text,
@@ -469,6 +737,52 @@ const styles = StyleSheet.create({
   endereco: {
     color: colors.textSecondary,
     marginTop: 2,
+  },
+  especialBox: {
+    marginTop: 6,
+    backgroundColor: "#EFF6FF",
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    borderWidth: 1,
+    borderColor: "#BFDBFE",
+  },
+  especialTag: {
+    color: "#1E40AF",
+    fontWeight: "800",
+  },
+  urgenciaBox: {
+    backgroundColor: "#FFF7ED",
+    borderColor: "#FDBA74",
+  },
+  urgenciaTag: {
+    color: "#9A3412",
+  },
+  daRotaBox: {
+    backgroundColor: "#EEF2FF",
+    borderColor: "#C7D2FE",
+  },
+  daRotaTag: {
+    color: "#3730A3",
+  },
+  especialEndereco: {
+    color: colors.text,
+    fontWeight: "600",
+    marginTop: 1,
+  },
+  outroSentidoNotice: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: "#EFF6FF",
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+  },
+  outroSentidoText: {
+    color: "#1E40AF",
+    fontWeight: "700",
+    flex: 1,
   },
   embarcouChip: {
     backgroundColor: "#DCFCE7",

@@ -58,19 +58,35 @@ export const vincularAlunoNaRota = async ({
   rotaId,
   alunoId,
   tipoTrajeto,
+  diasSemana,
   ordemNaRota,
+  enderecoIda,
+  latitudeIda,
+  longitudeIda,
+  enderecoVolta,
+  latitudeVolta,
+  longitudeVolta,
 }) => {
   const response = await apiClient.post(`/rotas/${rotaId}/alunos`, {
     alunoId,
     tipoTrajeto,
+    ...(diasSemana !== undefined ? { diasSemana } : {}),
     ordemNaRota,
+    ...(enderecoIda !== undefined ? { enderecoIda } : {}),
+    ...(latitudeIda !== undefined ? { latitudeIda } : {}),
+    ...(longitudeIda !== undefined ? { longitudeIda } : {}),
+    ...(enderecoVolta !== undefined ? { enderecoVolta } : {}),
+    ...(latitudeVolta !== undefined ? { latitudeVolta } : {}),
+    ...(longitudeVolta !== undefined ? { longitudeVolta } : {}),
   });
   return response.data;
 };
 
-export const desvincularAlunoDaRota = async ({ rotaId, alunoId }) => {
-  await apiClient.delete(`/rotas/${rotaId}/alunos/${alunoId}`);
-  return { rotaId, alunoId };
+export const desvincularAlunoDaRota = async ({ rotaId, alunoId, sentido }) => {
+  await apiClient.delete(`/rotas/${rotaId}/alunos/${alunoId}`, {
+    params: sentido ? { sentido } : undefined,
+  });
+  return { rotaId, alunoId, sentido };
 };
 
 // --- SUB-ROTA DO RESPONSÁVEL ---

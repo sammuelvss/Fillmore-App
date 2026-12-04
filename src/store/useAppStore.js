@@ -10,6 +10,10 @@ export const useAppStore = create((set) => ({
   turnoFiltro: "TODOS", // "TODOS" | "MANHA" | "TARDE"
   setTurnoFiltro: (turnoFiltro) => set({ turnoFiltro }),
 
+  // Sentido ativo da operação diária (independente do turno escolar: tanto Manhã quanto Tarde têm IDA e VOLTA)
+  sentidoOperacao: "IDA", // "IDA" | "VOLTA"
+  setSentidoOperacao: (sentidoOperacao) => set({ sentidoOperacao }),
+
   // Rota atualmente selecionada para inspeção rápida (Relacionamento 1 - Joao / Avisos - Edmundo)
   rotaAtiva: null,
   setRotaAtiva: (rotaAtiva) => set({ rotaAtiva }),

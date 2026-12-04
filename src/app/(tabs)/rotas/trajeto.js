@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Linking,
   RefreshControl,
@@ -10,6 +10,7 @@ import {
 import {
   ActivityIndicator,
   Button,
+  SegmentedButtons,
   Surface,
   Text,
   TextInput,
@@ -20,6 +21,10 @@ import EmptyState from "../../../components/EmptyState";
 import ErrorState from "../../../components/ErrorState";
 import MapaTrajeto from "../../../components/rotas/MapaTrajeto";
 import AvisarTodosRotaModal from "../../../components/rotas/AvisarTodosRotaModal";
+import {
+  formatarDiasRotaCurto,
+  nomeDiaSemanaPorISO,
+} from "../../../constants";
 import {
   TURNO_LABELS,
   formatarDataBR,
@@ -90,10 +95,32 @@ export default function TrajetoRotaScreen() {
   const router = useRouter();
   const params = useLocalSearchParams();
   const rotaId = Array.isArray(params.id) ? params.id[0] : params.id;
+  const paramSentido = Array.isArray(params.sentido)
+    ? params.sentido[0]
+    : params.sentido;
 
   const user = useAuthStore((state) => state.user);
   const showSnackbar = useAppStore((state) => state.showSnackbar);
+  const sentidoStore = useAppStore((state) => state.sentidoOperacao);
+  const setSentidoStore = useAppStore((state) => state.setSentidoOperacao);
   const isMotorista = user?.tipo === "MOTORISTA" || !user?.tipo;
+
+  const [sentidoSelecionado, setSentidoSelecionado] = useState(() => {
+    const ini = String(paramSentido || sentidoStore || "IDA").toUpperCase();
+    return ini === "VOLTA" ? "VOLTA" : "IDA";
+  });
+
+  useEffect(() => {
+    if (paramSentido) {
+      const s = String(paramSentido).toUpperCase() === "VOLTA" ? "VOLTA" : "IDA";
+      setSentidoSelecionado(s);
+    }
+  }, [paramSentido]);
+
+  const handleTrocarSentido = (novo) => {
+    setSentidoSelecionado(novo);
+    setSentidoStore(novo);
+  };
 
   const [dataSelecionada, setDataSelecionada] = useState(getHojeISO);
   const [dataInput, setDataInput] = useState(getHojeISO);
@@ -109,7 +136,7 @@ export default function TrajetoRotaScreen() {
     isError,
     error,
     refetch,
-  } = useTrajetoOtimizadoQuery(rotaId, dataSelecionada);
+  } = useTrajetoOtimizadoQuery(rotaId, dataSelecionada, sentidoSelecionado);
 
   const otimizarMutation = useOtimizarRotaMutation();
   const presencaMutation = useRegistrarPresencaMutation();
@@ -130,7 +157,11 @@ export default function TrajetoRotaScreen() {
 
   const handleRecalcular = () => {
     if (!rotaId) return;
-    otimizarMutation.mutate({ id: rotaId, data: dataSelecionada });
+    otimizarMutation.mutate({
+      id: rotaId,
+      data: dataSelecionada,
+      sentido: sentidoSelecionado,
+    });
   };
 
   const handleAbrirUrl = async (url, erroMsg) => {
@@ -176,7 +207,8 @@ export default function TrajetoRotaScreen() {
 
     const dataRef = trajeto.dataReferencia || dataSelecionada;
     const turno = trajeto.turno;
-    const chave = `${dataRef}:${turno}:${parada.alunoId}`;
+    const sentidoRef = trajeto.sentido || sentidoSelecionado;
+    const chave = `${dataRef}:${turno}:${sentidoRef}:${parada.alunoId}`;
     const horarioAtual = getHoraAtual();
 
     setCheckinAlunoId(parada.alunoId);
@@ -186,6 +218,7 @@ export default function TrajetoRotaScreen() {
         data: {
           data: dataRef,
           turno,
+          sentido: sentidoRef,
           embarcou: true,
           horarioEmbarque: horarioAtual,
         },
@@ -249,8 +282,10 @@ export default function TrajetoRotaScreen() {
   const paradas = trajeto?.paradas || [];
   const cancelados = trajeto?.alunosCanceladosNoDia || [];
   const dataRef = trajeto?.dataReferencia || dataSelecionada;
+  const diaSemanaTexto = nomeDiaSemanaPorISO(dataRef);
   const turnoLabel = TURNO_LABELS[trajeto?.turno] || trajeto?.turno || "-";
   const isManha = trajeto?.turno === "MANHA";
+  const ehVolta = (trajeto?.sentido || sentidoSelecionado) === "VOLTA";
 
   return (
     <ScrollView
@@ -273,7 +308,9 @@ export default function TrajetoRotaScreen() {
               {trajeto?.nome || "Rota Escolar"}
             </Text>
             <Text variant="bodySmall" style={styles.dataLabel}>
-              Viagem do dia {formatarDataBR(dataRef)}
+              {diaSemanaTexto}, {formatarDataBR(dataRef)} •{" "}
+              {ehVolta ? "Volta (Escola → Casa)" : "Ida (Casa → Escola)"} •{" "}
+              {formatarDiasRotaCurto(trajeto?.diasSemana)}
             </Text>
           </View>
 
@@ -303,6 +340,26 @@ export default function TrajetoRotaScreen() {
             </Text>
           </View>
         </View>
+
+        {/* Seletor Ida vs Volta desta Rota */}
+        <SegmentedButtons
+          value={sentidoSelecionado}
+          onValueChange={handleTrocarSentido}
+          density="small"
+          style={{ marginTop: 12 }}
+          buttons={[
+            {
+              value: "IDA",
+              label: "Ida (Busca)",
+              icon: "home-export-outline",
+            },
+            {
+              value: "VOLTA",
+              label: "Volta (Entrega)",
+              icon: "home-import-outline",
+            },
+          ]}
+        />
 
         {/* Seletor de Data */}
         <View style={styles.dateStepperRow}>
@@ -383,12 +440,42 @@ export default function TrajetoRotaScreen() {
                 contentStyle={{ minHeight: 48 }}
                 labelStyle={{ fontWeight: "800" }}
               >
-                Avisar início da rota a todos ({paradas.length})
+                Avisar início da {ehVolta ? "volta" : "ida"} a todos ({paradas.length})
               </Button>
             ) : null}
           </>
         ) : null}
       </Surface>
+
+      {trajeto?.rotaAtivaNoDia === false ? (
+        <Surface
+          style={{
+            backgroundColor: "#FFFBEB",
+            borderRadius: 14,
+            padding: 14,
+            borderWidth: 1,
+            borderColor: "#FCD34D",
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 10,
+          }}
+          elevation={0}
+        >
+          <MaterialCommunityIcons
+            name="calendar-clock"
+            size={22}
+            color="#B45309"
+          />
+          <Text
+            variant="bodySmall"
+            style={{ flex: 1, color: "#92400E", fontWeight: "700", lineHeight: 18 }}
+          >
+            Esta rota não tem viagem programada em {diaSemanaTexto} (opera em:{" "}
+            {formatarDiasRotaCurto(trajeto?.diasSemana)}). Use os botões -1 dia
+            / +1 dia acima para consultar um dia de operação.
+          </Text>
+        </Surface>
+      ) : null}
 
       {/* Cards de Resumo */}
       <View style={styles.kpiRow}>
@@ -490,7 +577,11 @@ export default function TrajetoRotaScreen() {
                     </Text>
                     <View style={styles.canceladoBadge}>
                       <Text variant="labelSmall" style={styles.canceladoBadgeText}>
-                        {item.turnoCancelado}
+                        {item.sentidoCancelado === "IDA"
+                          ? "Só Ida"
+                          : item.sentidoCancelado === "VOLTA"
+                            ? "Só Volta"
+                            : "Dia todo"}
                       </Text>
                     </View>
                   </View>
@@ -518,12 +609,15 @@ export default function TrajetoRotaScreen() {
               color={colors.textSecondary}
             />
             <Text variant="bodyMedium" style={styles.emptyParadasText}>
-              Nenhuma parada programada para esta data.
+              {trajeto?.rotaAtivaNoDia === false
+                ? `Sem operação nesta rota em ${diaSemanaTexto} (${formatarDiasRotaCurto(trajeto?.diasSemana)}).`
+                : "Nenhuma parada programada para esta data."}
             </Text>
           </Surface>
         ) : (
           paradas.map((parada) => {
-            const chaveCheckin = `${dataRef}:${trajeto?.turno}:${parada.alunoId}`;
+            const sentidoRef = trajeto?.sentido || sentidoSelecionado;
+            const chaveCheckin = `${dataRef}:${trajeto?.turno}:${sentidoRef}:${parada.alunoId}`;
             const horarioConfirmado = checkinsConfirmados[chaveCheckin];
             const semCoords =
               parada.latitude == null || parada.longitude == null;
@@ -580,6 +674,46 @@ export default function TrajetoRotaScreen() {
                     </Text>
                   </View>
                 </View>
+
+                {parada.isEnderecoEspecialDia ? (
+                  <View
+                    style={{
+                      backgroundColor: parada.isUrgenciaResponsavel
+                        ? "#FFF7ED"
+                        : parada.isEnderecoDaRota
+                          ? "#EEF2FF"
+                          : "#EFF6FF",
+                      borderRadius: 8,
+                      paddingHorizontal: 10,
+                      paddingVertical: 6,
+                      borderWidth: 1,
+                      borderColor: parada.isUrgenciaResponsavel
+                        ? "#FDBA74"
+                        : parada.isEnderecoDaRota
+                          ? "#C7D2FE"
+                          : "#BFDBFE",
+                      marginTop: 8,
+                    }}
+                  >
+                    <Text
+                      variant="labelSmall"
+                      style={{
+                        color: parada.isUrgenciaResponsavel
+                          ? "#9A3412"
+                          : parada.isEnderecoDaRota
+                            ? "#3730A3"
+                            : "#1E40AF",
+                        fontWeight: "800",
+                      }}
+                    >
+                      {parada.isUrgenciaResponsavel
+                        ? `⚠️ ${parada.apelidoEndereco || "Endereço de urgência avisado pelo responsável"}`
+                        : parada.isEnderecoDaRota
+                          ? `📍 ${parada.apelidoEndereco || "Endereço específico desta rota"}`
+                          : `📍 Endereço de ${diaSemanaTexto}${parada.apelidoEndereco ? `: ${parada.apelidoEndereco}` : " (Exceção semanal)"}`}
+                    </Text>
+                  </View>
+                ) : null}
 
                 <View style={styles.enderecoRow}>
                   <MaterialCommunityIcons
@@ -662,7 +796,9 @@ export default function TrajetoRotaScreen() {
                           variant="labelMedium"
                           style={styles.checkinConfirmadoText}
                         >
-                          Check-in confirmado ({horarioConfirmado})
+                          {isEmbarque
+                            ? `Check-in confirmado (${horarioConfirmado})`
+                            : `Entrega confirmada (${horarioConfirmado})`}
                         </Text>
                       </View>
                     ) : (
@@ -676,7 +812,9 @@ export default function TrajetoRotaScreen() {
                         textColor="#065F46"
                         style={styles.checkinBtn}
                       >
-                        Check-in de Embarque
+                        {isEmbarque
+                          ? "Check-in de Embarque"
+                          : "Confirmar Entrega"}
                       </Button>
                     )}
                   </View>
@@ -692,6 +830,7 @@ export default function TrajetoRotaScreen() {
         onDismiss={() => setAvisarTodosVisible(false)}
         rotaNome={trajeto?.nome}
         turno={trajeto?.turno}
+        sentido={sentidoSelecionado}
         alunos={paradas}
         motoristaNome={user?.nome}
       />

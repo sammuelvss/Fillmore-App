@@ -128,9 +128,18 @@ export const useAlunosQuery = (options = {}) => {
         if (alunosIdsNasMinhasRotas.has(idStr)) return true;
 
         const rIda = aluno.rotaIdaId ?? aluno.rotaIda?.id;
-        const rVolta = aluno.rotaIdtaId ?? aluno.rotaVoltaId ?? aluno.rotaVolta?.id;
+        const rVolta = aluno.rotaVoltaId ?? aluno.rotaVolta?.id;
         if (rIda && minhasRotasIds.has(String(rIda))) return true;
         if (rVolta && minhasRotasIds.has(String(rVolta))) return true;
+
+        if (
+          Array.isArray(aluno.vinculosRotas) &&
+          aluno.vinculosRotas.some(
+            (v) => v?.rotaId && minhasRotasIds.has(String(v.rotaId)),
+          )
+        ) {
+          return true;
+        }
 
         if (motoristaId) {
           const motIda =
@@ -176,7 +185,8 @@ export const useAlunosDaRotaQuery = (rotaId, options = {}) => {
     queryKey: ALUNOS_KEYS.rotaAlunos(rotaId),
     queryFn: () => getAlunosDaRota(rotaId),
     enabled: Boolean(token && rotaId) && (options.enabled ?? true),
-    staleTime: 1000 * 15,
+    staleTime: 1000 * 8,
+    refetchInterval: 1000 * 10,
     ...options,
   });
 };
@@ -218,6 +228,10 @@ export const useResponsaveisQuery = (options = {}) => {
           ownedAlunos.has(String(a.id)) ||
           (a.rotaIdaId && minhasRotasIds.has(String(a.rotaIdaId))) ||
           (a.rotaVoltaId && minhasRotasIds.has(String(a.rotaVoltaId))) ||
+          (Array.isArray(a.vinculosRotas) &&
+            a.vinculosRotas.some(
+              (v) => v?.rotaId && minhasRotasIds.has(String(v.rotaId)),
+            )) ||
           (motoristaId &&
             (String(a.rotaIda?.motoristaId) === String(motoristaId) ||
               String(a.rotaVolta?.motoristaId) === String(motoristaId)));

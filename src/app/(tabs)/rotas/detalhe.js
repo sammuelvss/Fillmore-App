@@ -20,7 +20,12 @@ import {
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { colors } from "../../../theme";
-import { TURNOS } from "../../../constants";
+import {
+  TURNOS,
+  alunoVinculadoNaRota,
+  formatarDiasRegraAgenda,
+  formatarDiasRotaCurto,
+} from "../../../constants";
 import { useAuthStore } from "../../../store/useAuthStore";
 import { useAppStore } from "../../../store/useAppStore";
 import {
@@ -77,6 +82,7 @@ export default function RotaDetalheScreen() {
 
   const user = useAuthStore((state) => state.user);
   const setRotaAtiva = useAppStore((state) => state.setRotaAtiva);
+  const setSentidoOperacao = useAppStore((state) => state.setSentidoOperacao);
   const showSnackbar = useAppStore((state) => state.showSnackbar);
 
   const [confirmDeleteVisible, setConfirmDeleteVisible] = useState(false);
@@ -122,18 +128,25 @@ export default function RotaDetalheScreen() {
 
   const capacidadeMaxima =
     rota.motorista?.capacidadeVan || user?.motorista?.capacidadeVan || 15;
-  const vagasOcupadas = alunos.length;
+  const qtdIda = alunos.filter(
+    (a) => alunoVinculadoNaRota(a, rota.id, "IDA").vinculado,
+  ).length;
+  const qtdVolta = alunos.filter(
+    (a) => alunoVinculadoNaRota(a, rota.id, "VOLTA").vinculado,
+  ).length;
+  const vagasOcupadas = Math.max(qtdIda, qtdVolta);
   const percentual = Math.min(
     1,
     capacidadeMaxima > 0 ? vagasOcupadas / capacidadeMaxima : 0,
   );
   const isLotada = vagasOcupadas >= capacidadeMaxima;
 
-  const handleVerTrajeto = () => {
+  const handleVerTrajeto = (sentidoEscolhido = "IDA") => {
     setRotaAtiva(rota);
+    setSentidoOperacao(sentidoEscolhido);
     router.push({
       pathname: "/(tabs)/rotas/trajeto",
-      params: { id: rota.id },
+      params: { id: rota.id, sentido: sentidoEscolhido },
     });
   };
 
@@ -160,28 +173,17 @@ export default function RotaDetalheScreen() {
       const novaRota = await createRotaMutation.mutateAsync({
         nome: novoNome,
         turno: turnoOposto,
-        pontoInicialLat:
-          rota.pontoFinalLat != null
-            ? rota.pontoFinalLat
-            : rota.pontoInicialLat ?? null,
-        pontoInicialLng:
-          rota.pontoFinalLng != null
-            ? rota.pontoFinalLng
-            : rota.pontoInicialLng ?? null,
-        pontoFinalLat:
-          rota.pontoInicialLat != null
-            ? rota.pontoInicialLat
-            : rota.pontoFinalLat ?? null,
-        pontoFinalLng:
-          rota.pontoInicialLng != null
-            ? rota.pontoInicialLng
-            : rota.pontoFinalLng ?? null,
+        diasSemana: rota.diasSemana,
+        pontoInicialLat: rota.pontoInicialLat ?? null,
+        pontoInicialLng: rota.pontoInicialLng ?? null,
+        pontoFinalLat: rota.pontoFinalLat ?? null,
+        pontoFinalLng: rota.pontoFinalLng ?? null,
         distanciaTotalKm: rota.distanciaTotalKm ?? null,
         tempoEstimadoMin: rota.tempoEstimadoMin ?? null,
       });
 
       showSnackbar(
-        `Rota duplicada para o turno da ${labelOposto}! Pontos invertidos automaticamente.`,
+        `Rota duplicada para o turno da ${labelOposto}!`,
         "success",
       );
 
@@ -262,6 +264,17 @@ export default function RotaDetalheScreen() {
         <View style={styles.metricsRow}>
           <View style={styles.metricItem}>
             <MaterialCommunityIcons
+              name="calendar-week"
+              size={18}
+              color={colors.secondary}
+            />
+            <Text variant="bodyMedium" style={styles.metricText}>
+              {formatarDiasRotaCurto(rota.diasSemana)}
+            </Text>
+          </View>
+
+          <View style={styles.metricItem}>
+            <MaterialCommunityIcons
               name="map-marker-distance"
               size={18}
               color={colors.secondary}
@@ -290,7 +303,8 @@ export default function RotaDetalheScreen() {
         <View style={styles.capacityBox}>
           <View style={styles.capacityHeader}>
             <Text variant="labelMedium" style={styles.capacityLabel}>
-              Lotação neste turno
+              Ida: {qtdIda}/{capacidadeMaxima} • Volta: {qtdVolta}/
+              {capacidadeMaxima}
             </Text>
             <Text
               variant="labelMedium"
@@ -311,19 +325,32 @@ export default function RotaDetalheScreen() {
           />
         </View>
 
-        {/* Ações com largura total (sem texto cortado) */}
+        {/* Ações com largura total (Ida e Volta explícitas) */}
         <View style={styles.actionsStack}>
           <Button
             mode="contained"
-            icon="navigation-variant"
-            onPress={handleVerTrajeto}
+            icon="home-export-outline"
+            onPress={() => handleVerTrajeto("IDA")}
             buttonColor={colors.primary}
             textColor={colors.text}
             style={styles.fullBtn}
             contentStyle={styles.primaryBtnContent}
             labelStyle={styles.primaryBtnLabel}
           >
-            Ver trajeto
+            Rota Inteligente de Ida ({qtdIda})
+          </Button>
+
+          <Button
+            mode="contained"
+            icon="home-import-outline"
+            onPress={() => handleVerTrajeto("VOLTA")}
+            buttonColor={colors.secondary}
+            textColor="#FFFFFF"
+            style={styles.fullBtn}
+            contentStyle={styles.primaryBtnContent}
+            labelStyle={styles.primaryBtnLabel}
+          >
+            Rota Inteligente de Volta ({qtdVolta})
           </Button>
 
           {alunos.length > 0 ? (
@@ -387,7 +414,7 @@ export default function RotaDetalheScreen() {
         <View style={styles.sectionHeaderRow}>
           <View style={{ flex: 1 }}>
             <Text variant="titleMedium" style={styles.sectionTitle}>
-              Alunos vinculados ({vagasOcupadas})
+              Alunos vinculados ({alunos.length})
             </Text>
             <Text variant="bodySmall" style={styles.sectionSubtitle}>
               Toque em um aluno para ver detalhes ou falar com o responsável
@@ -425,12 +452,25 @@ export default function RotaDetalheScreen() {
           </View>
         ) : (
           alunos.map((aluno, index) => {
-            const ordem = isManha
-              ? aluno.ordemNaRotaIda
-              : aluno.ordemNaRotaVolta;
-            const endereco = isManha
-              ? aluno.enderecoEmbarque || aluno.enderecoDesembarque
-              : aluno.enderecoDesembarque || aluno.enderecoEmbarque;
+            const vincInfo = alunoVinculadoNaRota(aluno, rota.id);
+            const naIda = vincInfo.ida;
+            const naVolta = vincInfo.volta;
+            const tagSentido =
+              naIda && naVolta
+                ? "Ida e Volta"
+                : naIda
+                  ? "Só Ida"
+                  : "Só Volta";
+            const ordem = naIda
+              ? (vincInfo.ordemIda ?? aluno.ordemNaRotaIda)
+              : (vincInfo.ordemVolta ?? aluno.ordemNaRotaVolta);
+            const endereco = naIda
+              ? (vincInfo.vinculo?.enderecoIda ||
+                aluno.enderecoEmbarque ||
+                aluno.enderecoDesembarque)
+              : (vincInfo.vinculo?.enderecoVolta ||
+                aluno.enderecoDesembarque ||
+                aluno.enderecoEmbarque);
 
             return (
               <TouchableOpacity
@@ -456,7 +496,11 @@ export default function RotaDetalheScreen() {
                     {aluno.nome}
                   </Text>
                   <Text variant="bodySmall" style={styles.alunoEscola}>
-                    {aluno.escola}
+                    {aluno.escola} • {tagSentido}
+                    {Array.isArray(vincInfo.diasSemana) &&
+                    vincInfo.diasSemana.length > 0
+                      ? ` • ${formatarDiasRegraAgenda(vincInfo.diasSemana)}`
+                      : ""}
                   </Text>
                   {endereco ? (
                     <Text

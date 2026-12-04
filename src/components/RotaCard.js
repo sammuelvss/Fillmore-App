@@ -10,7 +10,7 @@ import {
 } from "react-native-paper";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { colors } from "../theme";
-import { TURNOS } from "../constants";
+import { TURNOS, formatarDiasRotaCurto } from "../constants";
 
 /**
  * Card de Rota Escolar — Fase 4
@@ -27,12 +27,14 @@ export default function RotaCard({
   const isManha = rota.turno === "MANHA";
   const turnoInfo = TURNOS[rota.turno] || TURNOS.MANHA;
 
-  const listaAlunosTurno = isManha
-    ? rota.alunosIda || []
-    : rota.alunosVolta || [];
-  const vagasOcupadas = Array.isArray(listaAlunosTurno)
-    ? listaAlunosTurno.length
-    : 0;
+  const qtdIda = Array.isArray(rota.alunosIda) ? rota.alunosIda.length : 0;
+  const qtdVolta = Array.isArray(rota.alunosVolta) ? rota.alunosVolta.length : 0;
+  const idsUnicos = new Set([
+    ...(Array.isArray(rota.alunosIda) ? rota.alunosIda.map((a) => a.id) : []),
+    ...(Array.isArray(rota.alunosVolta) ? rota.alunosVolta.map((a) => a.id) : []),
+  ]);
+  const vagasOcupadas = Math.max(qtdIda, qtdVolta);
+  const totalVinculados = idsUnicos.size;
   const capacidadeMaxima =
     rota.motorista?.capacidadeVan || capacidadePadrao || 15;
   const percentualLotacao = Math.min(
@@ -106,8 +108,19 @@ export default function RotaCard({
           />
         </View>
 
-        {/* Indicadores de Distância e Tempo */}
+        {/* Indicadores de Dias, Distância e Tempo */}
         <View style={styles.metricsRow}>
+          <View style={styles.metricBadge}>
+            <MaterialCommunityIcons
+              name="calendar-week"
+              size={16}
+              color={colors.secondary}
+            />
+            <Text variant="bodySmall" style={styles.metricText}>
+              {formatarDiasRotaCurto(rota.diasSemana)}
+            </Text>
+          </View>
+
           <View style={styles.metricBadge}>
             <MaterialCommunityIcons
               name="map-marker-distance"
@@ -139,7 +152,7 @@ export default function RotaCard({
         <View style={styles.capacityBox}>
           <View style={styles.capacityHeader}>
             <Text variant="labelSmall" style={styles.capacityLabel}>
-              Ocupação ({isManha ? "Ida" : "Volta"})
+              Ida {qtdIda}/{capacidadeMaxima} • Volta {qtdVolta}/{capacidadeMaxima}
             </Text>
             <Text
               variant="labelSmall"
@@ -173,7 +186,7 @@ export default function RotaCard({
               textColor={colors.secondary}
               onPress={() => onManageAlunos(rota)}
             >
-              Alunos ({vagasOcupadas})
+              Alunos ({totalVinculados})
             </Button>
           ) : null}
 

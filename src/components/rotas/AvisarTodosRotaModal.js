@@ -27,6 +27,7 @@ export default function AvisarTodosRotaModal({
   onDismiss,
   rotaNome,
   turno,
+  sentido = "IDA",
   alunos = [],
   motoristaNome,
 }) {
@@ -65,7 +66,7 @@ export default function AvisarTodosRotaModal({
             alunoId: id,
             data: {
               tipo: "VAN_CHEGANDO",
-              mensagem: `A van iniciou a rota "${rotaNome || "escolar"}" (${turno === "TARDE" ? "Tarde" : "Manhã"}).`,
+              mensagem: `A van iniciou a ${sentido === "VOLTA" ? "volta" : "ida"} da rota "${rotaNome || "escolar"}" (${turno === "TARDE" ? "Tarde" : "Manhã"}).`,
             },
           });
         }),
@@ -90,6 +91,7 @@ export default function AvisarTodosRotaModal({
       alunoNome: nome,
       rotaNome,
       turno,
+      sentido,
       motoristaNome,
     });
 

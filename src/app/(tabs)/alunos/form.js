@@ -13,6 +13,7 @@ import {
   Dialog,
   Divider,
   HelperText,
+  IconButton,
   Portal,
   ProgressBar,
   SegmentedButtons,
@@ -25,7 +26,13 @@ import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useQueryClient } from "@tanstack/react-query";
 import { colors } from "../../../theme";
-import { MODALIDADES } from "../../../constants";
+import {
+  DIAS_SEMANA,
+  MODALIDADES,
+  formatarDiasRegraAgenda,
+  formatarSentidoRegra,
+  formatarTurnoRegra,
+} from "../../../constants";
 import { mascaraTelefone } from "../../../utils/format";
 import {
   validarDiaVencimento,
@@ -43,14 +50,15 @@ import {
   useUpdateAlunoMutation,
 } from "../../../hooks/useAlunos";
 import { useAuthStore } from "../../../store/useAuthStore";
-import { geocodificarEndereco } from "../../../utils/geocoding";
+import { BAIRROS_RECIFE, geocodificarEndereco } from "../../../utils/geocoding";
+
+const APELIDOS_RAPIDOS = ["Casa do Pai", "Casa da Mãe", "Casa da Avó", "Reforço / Curso"];
 
 /**
- * Formulário de Aluno em 4 Etapas — Fase 4
- * Etapa 1: Aluno e Escola (`nome`, `escola`)
- * Etapa 2: Responsável (selecionar existente ou "Cadastrar novo responsável" em modal curto) e Modalidade
- * Etapa 3: Endereços de Embarque e Desembarque (com switch "Mesmo endereço para ida e volta" e contato de entrega)
- * Etapa 4: Dia de vencimento (1..31), revisão e botão primário "Salvar aluno" (52dp, amarelo com texto escuro)
+ * Formulário de Aluno em 4 Etapas — com suporte completo a:
+ * - Modalidades (`IDA_E_VOLTA`, `APENAS_IDA`, `APENAS_VOLTA`)
+ * - Endereços padrão independentes para Ida e Volta
+ * - Agenda semanal de endereços por dia da semana e sentido (ex.: Seg Ida Pai, Qui Volta Mãe, resto Avó)
  */
 export default function AlunoFormScreen() {
   const router = useRouter();
@@ -84,7 +92,7 @@ export default function AlunoFormScreen() {
   const [escola, setEscola] = useState("");
   const [responsavelId, setResponsavelId] = useState("");
   const [modalidade, setModalidade] = useState("IDA_E_VOLTA");
-  const [mesmoEndereco, setMesmoEndereco] = useState(false);
+  const [mesmoEndereco, setMesmoEndereco] = useState(true);
 
   const [enderecoEmbarque, setEnderecoEmbarque] = useState("");
   const [latitudeEmbarque, setLatitudeEmbarque] = useState("");
@@ -94,19 +102,33 @@ export default function AlunoFormScreen() {
   const [latitudeDesembarque, setLatitudeDesembarque] = useState("");
   const [longitudeDesembarque, setLongitudeDesembarque] = useState("");
 
+  const [agendaEnderecos, setAgendaEnderecos] = useState([]);
+
   const [nomeContatoEntrega, setNomeContatoEntrega] = useState("");
   const [telefoneContatoEntrega, setTelefoneContatoEntrega] = useState("");
   const [diaVencimento, setDiaVencimento] = useState("10");
 
   const [formError, setFormError] = useState("");
 
-  // Modal para cadastrar novo responsável diretamente pelo motorista
+  // Modal: Cadastrar Novo Responsável
   const [novoRespModalVisible, setNovoRespModalVisible] = useState(false);
   const [novoRespNome, setNovoRespNome] = useState("");
   const [novoRespTelefone, setNovoRespTelefone] = useState("");
   const [novoRespEmail, setNovoRespEmail] = useState("");
   const [novoRespErro, setNovoRespErro] = useState("");
   const [criandoResp, setCriandoResp] = useState(false);
+
+  // Modal: Adicionar / Editar Regra de Endereço por Dia da Semana
+  const [regraModalVisible, setRegraModalVisible] = useState(false);
+  const [regraEditId, setRegraEditId] = useState(null);
+  const [regraDias, setRegraDias] = useState([1]);
+  const [regraTurno, setRegraTurno] = useState("TODOS");
+  const [regraSentido, setRegraSentido] = useState("IDA");
+  const [regraApelido, setRegraApelido] = useState("");
+  const [regraEndereco, setRegraEndereco] = useState("");
+  const [regraLat, setRegraLat] = useState(null);
+  const [regraLng, setRegraLng] = useState(null);
+  const [regraErro, setRegraErro] = useState("");
 
   useEffect(() => {
     navigation.setOptions({
@@ -126,7 +148,7 @@ export default function AlunoFormScreen() {
     const des = alunoDetalhe.enderecoDesembarque || "";
     setEnderecoEmbarque(emb);
     setEnderecoDesembarque(des);
-    setMesmoEndereco(Boolean(emb) && emb === des);
+    setMesmoEndereco(!des || emb === des);
 
     setLatitudeEmbarque(
       alunoDetalhe.latitudeEmbarque != null
@@ -147,6 +169,12 @@ export default function AlunoFormScreen() {
       alunoDetalhe.longitudeDesembarque != null
         ? String(alunoDetalhe.longitudeDesembarque)
         : "",
+    );
+
+    setAgendaEnderecos(
+      Array.isArray(alunoDetalhe.agendaEnderecos)
+        ? alunoDetalhe.agendaEnderecos
+        : [],
     );
 
     setNomeContatoEntrega(alunoDetalhe.nomeContatoEntrega || "");
@@ -175,6 +203,91 @@ export default function AlunoFormScreen() {
       setLatitudeDesembarque(latitudeEmbarque);
       setLongitudeDesembarque(longitudeEmbarque);
     }
+  };
+
+  const abrirModalNovaRegra = () => {
+    setRegraEditId(null);
+    setRegraDias([1]);
+    setRegraTurno("TODOS");
+    setRegraSentido(
+      modalidade === "APENAS_VOLTA"
+        ? "VOLTA"
+        : modalidade === "APENAS_IDA"
+          ? "IDA"
+          : "IDA",
+    );
+    setRegraApelido("");
+    setRegraEndereco("");
+    setRegraLat(null);
+    setRegraLng(null);
+    setRegraErro("");
+    setRegraModalVisible(true);
+  };
+
+  const abrirModalEditarRegra = (regra) => {
+    setRegraEditId(regra.id);
+    setRegraDias(Array.isArray(regra.diasSemana) ? regra.diasSemana : [1]);
+    setRegraTurno(regra.turno || "TODOS");
+    setRegraSentido(regra.sentido || "AMBOS");
+    setRegraApelido(regra.apelido || "");
+    setRegraEndereco(regra.endereco || "");
+    setRegraLat(regra.latitude ?? null);
+    setRegraLng(regra.longitude ?? null);
+    setRegraErro("");
+    setRegraModalVisible(true);
+  };
+
+  const toggleDiaRegra = (diaNum) => {
+    setRegraDias((prev) =>
+      prev.includes(diaNum)
+        ? prev.filter((d) => d !== diaNum)
+        : [...prev, diaNum],
+    );
+  };
+
+  const handleSalvarRegraLocal = () => {
+    setRegraErro("");
+    if (regraDias.length === 0) {
+      setRegraErro("Selecione pelo menos um dia da semana.");
+      return;
+    }
+    if (!regraEndereco.trim()) {
+      setRegraErro("Informe o endereço ou bairro para esse dia.");
+      return;
+    }
+
+    const sentidoFinal = regraSentido || "AMBOS";
+
+    const item = {
+      id: regraEditId || `regra-${Date.now()}`,
+      diasSemana: [...regraDias].sort((a, b) => a - b),
+      turno: regraTurno || "TODOS",
+      sentido: sentidoFinal,
+      apelido: regraApelido.trim() || null,
+      endereco: regraEndereco.trim(),
+      latitude: regraLat,
+      longitude: regraLng,
+    };
+
+    setAgendaEnderecos((prev) => {
+      const idx = prev.findIndex((r) => r.id === item.id);
+      if (idx >= 0) {
+        const copia = [...prev];
+        // Se mudou o texto do endereço, força re-geocodificar no submit
+        if (copia[idx].endereco !== item.endereco && regraLat === copia[idx].latitude) {
+          item.latitude = null;
+          item.longitude = null;
+        }
+        copia[idx] = item;
+        return copia;
+      }
+      return [...prev, item];
+    });
+    setRegraModalVisible(false);
+  };
+
+  const handleRemoverRegra = (id) => {
+    setAgendaEnderecos((prev) => prev.filter((r) => r.id !== id));
   };
 
   const handleCriarNovoResponsavel = async () => {
@@ -268,10 +381,27 @@ export default function AlunoFormScreen() {
 
   const handleNextStep3 = () => {
     setFormError("");
-    if (!enderecoEmbarque.trim() && !enderecoDesembarque.trim()) {
-      setFormError("Informe ao menos o endereço de embarque do aluno.");
+    if (modalidade === "APENAS_IDA" && !enderecoEmbarque.trim()) {
+      setFormError("Informe o endereço padrão de ida (busca) do aluno.");
       return;
     }
+    if (modalidade === "APENAS_VOLTA" && !enderecoDesembarque.trim()) {
+      setFormError("Informe o endereço padrão de volta (entrega) do aluno.");
+      return;
+    }
+    if (modalidade === "IDA_E_VOLTA") {
+      if (!enderecoEmbarque.trim()) {
+        setFormError("Informe o endereço padrão de ida (busca) do aluno.");
+        return;
+      }
+      if (!mesmoEndereco && !enderecoDesembarque.trim()) {
+        setFormError(
+          "Informe o endereço padrão de volta (entrega) ou ative 'Mesmo endereço na ida e na volta'.",
+        );
+        return;
+      }
+    }
+
     if (telefoneContatoEntrega.trim()) {
       const erroTel = validarTelefone(telefoneContatoEntrega);
       if (erroTel) {
@@ -294,20 +424,25 @@ export default function AlunoFormScreen() {
     const diaVencParsed = Number.parseInt(diaVencimento.trim(), 10);
 
     const endEmbFinal = enderecoEmbarque.trim() || null;
-    const endDesFinal = mesmoEndereco
-      ? endEmbFinal
-      : enderecoDesembarque.trim() || null;
+    const endDesFinal =
+      mesmoEndereco && modalidade === "IDA_E_VOLTA"
+        ? endEmbFinal
+        : enderecoDesembarque.trim() || null;
 
     let latEmb = endEmbFinal ? parseOptionalFloat(latitudeEmbarque) : null;
     let lngEmb = endEmbFinal ? parseOptionalFloat(longitudeEmbarque) : null;
     let latDes = endDesFinal
       ? parseOptionalFloat(
-          mesmoEndereco ? latitudeEmbarque : latitudeDesembarque,
+          mesmoEndereco && modalidade === "IDA_E_VOLTA"
+            ? latitudeEmbarque
+            : latitudeDesembarque,
         )
       : null;
     let lngDes = endDesFinal
       ? parseOptionalFloat(
-          mesmoEndereco ? longitudeEmbarque : longitudeDesembarque,
+          mesmoEndereco && modalidade === "IDA_E_VOLTA"
+            ? longitudeEmbarque
+            : longitudeDesembarque,
         )
       : null;
 
@@ -317,6 +452,8 @@ export default function AlunoFormScreen() {
       !isEditMode ||
       endDesFinal !== (alunoDetalhe?.enderecoDesembarque || null);
 
+    let agendaGeocodificada = [...agendaEnderecos];
+
     setGeocodificando(true);
     try {
       if (endEmbFinal && (embMudou || latEmb === null || lngEmb === null)) {
@@ -325,7 +462,7 @@ export default function AlunoFormScreen() {
         lngEmb = geoEmb?.longitude ?? null;
       }
 
-      if (mesmoEndereco) {
+      if (mesmoEndereco && modalidade === "IDA_E_VOLTA") {
         latDes = latEmb;
         lngDes = lngEmb;
       } else if (
@@ -336,6 +473,24 @@ export default function AlunoFormScreen() {
         latDes = geoDes?.latitude ?? null;
         lngDes = geoDes?.longitude ?? null;
       }
+
+      // Geocodifica automaticamente qualquer regra da agenda semanal sem coordenadas
+      agendaGeocodificada = await Promise.all(
+        agendaEnderecos.map(async (regra) => {
+          const sentidoCompativel = regra.sentido || "AMBOS";
+
+          if (regra.latitude != null && regra.longitude != null) {
+            return { ...regra, sentido: sentidoCompativel };
+          }
+          const geo = await geocodificarEndereco(regra.endereco);
+          return {
+            ...regra,
+            sentido: sentidoCompativel,
+            latitude: geo?.latitude ?? null,
+            longitude: geo?.longitude ?? null,
+          };
+        }),
+      );
     } finally {
       setGeocodificando(false);
     }
@@ -351,6 +506,7 @@ export default function AlunoFormScreen() {
       enderecoDesembarque: endDesFinal,
       latitudeDesembarque: Number.isNaN(latDes) ? null : latDes,
       longitudeDesembarque: Number.isNaN(lngDes) ? null : lngDes,
+      agendaEnderecos: agendaGeocodificada,
       nomeContatoEntrega: nomeContatoEntrega.trim() || null,
       telefoneContatoEntrega: telefoneContatoEntrega.trim() || null,
       diaVencimentoMensalidade: diaVencParsed,
@@ -407,7 +563,7 @@ export default function AlunoFormScreen() {
                 : etapa === 2
                   ? "Responsável e Modalidade"
                   : etapa === 3
-                    ? "Endereços de Embarque e Desembarque"
+                    ? "Endereços e Rotina Semanal"
                     : "Vencimento e Revisão"}
             </Text>
           </View>
@@ -569,11 +725,21 @@ export default function AlunoFormScreen() {
               <Divider style={styles.divider} />
 
               <Text variant="labelLarge" style={styles.fieldLabel}>
-                Modalidade Contratada *
+                Modalidade Principal (Sugestão Inicial)
+              </Text>
+              <Text variant="bodySmall" style={styles.helperCopy}>
+                Sugestão inicial de cadastro — ao vincular o aluno em cada rota
+                (Manhã ou Tarde), você pode escolher Ida, Volta e dias da semana
+                livremente.
               </Text>
               <SegmentedButtons
                 value={modalidade}
-                onValueChange={setModalidade}
+                onValueChange={(nova) => {
+                  setModalidade(nova);
+                  if (nova === "APENAS_VOLTA" && !enderecoDesembarque && enderecoEmbarque) {
+                    setEnderecoDesembarque(enderecoEmbarque);
+                  }
+                }}
                 density="small"
                 buttons={[
                   { value: "IDA_E_VOLTA", label: "Ida e Volta" },
@@ -622,49 +788,145 @@ export default function AlunoFormScreen() {
           {etapa === 3 ? (
             <>
               <Text variant="titleMedium" style={styles.sectionTitle}>
-                3. Endereços de Embarque e Desembarque
+                3. Endereços e Dias Específicos
               </Text>
               <Text variant="bodySmall" style={styles.helperCopy}>
-                Permite configurar endereços independentes para buscar pela
-                manhã e entregar à tarde (guarda compartilhada).
+                Configure o endereço padrão do dia a dia e, se precisar, adicione
+                dias específicos da semana com outro endereço (ex.: casa do pai na
+                segunda de manhã, casa da mãe na quinta à tarde).
               </Text>
 
-              <View style={styles.switchRow}>
-                <Text variant="bodyMedium" style={styles.switchLabel}>
-                  Mesmo endereço para ida e volta
-                </Text>
-                <Switch
-                  value={mesmoEndereco}
-                  onValueChange={handleToggleMesmoEndereco}
-                  color={colors.primary}
-                />
-              </View>
+              {modalidade === "IDA_E_VOLTA" ? (
+                <View style={styles.switchRow}>
+                  <Text variant="bodyMedium" style={styles.switchLabel}>
+                    Mesmo endereço padrão na ida e na volta
+                  </Text>
+                  <Switch
+                    value={mesmoEndereco}
+                    onValueChange={handleToggleMesmoEndereco}
+                    color={colors.primary}
+                  />
+                </View>
+              ) : null}
 
-              <TextInput
-                label="Endereço de Embarque (Manhã) *"
-                placeholder="Ex.: Av. Boa Viagem, 1500 - Boa Viagem"
-                mode="outlined"
-                value={enderecoEmbarque}
-                onChangeText={(txt) => {
-                  setEnderecoEmbarque(txt);
-                  if (mesmoEndereco) setEnderecoDesembarque(txt);
-                  if (formError) setFormError("");
-                }}
-                left={<TextInput.Icon icon="home-export-outline" />}
-                style={styles.input}
-              />
-
-              {!mesmoEndereco ? (
+              {modalidade !== "APENAS_VOLTA" ? (
                 <TextInput
-                  label="Endereço de Desembarque (Tarde)"
-                  placeholder="Ex.: Rua da Hora, 310 - Espinheiro"
+                  label={
+                    modalidade === "IDA_E_VOLTA" && mesmoEndereco
+                      ? "Endereço Padrão (Ida e Volta) *"
+                      : "Endereço Padrão de Ida (Busca) *"
+                  }
+                  placeholder="Ex.: Casa da Avó — Rua da Hora, 310 - Espinheiro"
+                  mode="outlined"
+                  value={enderecoEmbarque}
+                  onChangeText={(txt) => {
+                    setEnderecoEmbarque(txt);
+                    if (mesmoEndereco && modalidade === "IDA_E_VOLTA") {
+                      setEnderecoDesembarque(txt);
+                    }
+                    if (formError) setFormError("");
+                  }}
+                  left={<TextInput.Icon icon="home-export-outline" />}
+                  style={styles.input}
+                />
+              ) : null}
+
+              {modalidade === "APENAS_VOLTA" ||
+              (modalidade === "IDA_E_VOLTA" && !mesmoEndereco) ? (
+                <TextInput
+                  label="Endereço Padrão de Volta (Entrega) *"
+                  placeholder="Ex.: Av. Boa Viagem, 1500 - Boa Viagem"
                   mode="outlined"
                   value={enderecoDesembarque}
-                  onChangeText={setEnderecoDesembarque}
+                  onChangeText={(txt) => {
+                    setEnderecoDesembarque(txt);
+                    if (formError) setFormError("");
+                  }}
                   left={<TextInput.Icon icon="home-import-outline" />}
                   style={styles.input}
                 />
               ) : null}
+
+              <Divider style={styles.divider} />
+
+              {/* Agenda Semanal de Exceções por Dia da Semana */}
+              <View style={styles.agendaHeader}>
+                <View style={{ flex: 1 }}>
+                  <Text variant="labelLarge" style={styles.fieldLabelNoMargin}>
+                    Endereços em dias específicos (opcional)
+                  </Text>
+                  <Text variant="bodySmall" style={styles.agendaSub}>
+                    Guarda compartilhada ou atividades em dias certos da semana.
+                  </Text>
+                </View>
+              </View>
+
+              {agendaEnderecos.length > 0 ? (
+                <View style={styles.regrasList}>
+                  {agendaEnderecos.map((regra) => (
+                    <Surface
+                      key={regra.id}
+                      style={styles.regraCard}
+                      elevation={0}
+                    >
+                      <View style={{ flex: 1, gap: 2 }}>
+                        <View style={styles.regraBadgesRow}>
+                          <Chip
+                            compact
+                            style={styles.regraDiaChip}
+                            textStyle={styles.regraDiaChipText}
+                          >
+                            {formatarDiasRegraAgenda(regra.diasSemana)} •{" "}
+                            {regra.turno && regra.turno !== "TODOS"
+                              ? `${formatarTurnoRegra(regra.turno)} • `
+                              : ""}
+                            {formatarSentidoRegra(regra.sentido)}
+                          </Chip>
+                          {regra.apelido ? (
+                            <Chip
+                              compact
+                              style={styles.regraApelidoChip}
+                              textStyle={styles.regraApelidoChipText}
+                            >
+                              {regra.apelido}
+                            </Chip>
+                          ) : null}
+                        </View>
+                        <Text variant="bodySmall" style={styles.regraEnderecoText}>
+                          {regra.endereco}
+                        </Text>
+                      </View>
+                      <View style={styles.regraActions}>
+                        <IconButton
+                          icon="pencil-outline"
+                          size={18}
+                          iconColor={colors.secondary}
+                          onPress={() => abrirModalEditarRegra(regra)}
+                        />
+                        <IconButton
+                          icon="trash-can-outline"
+                          size={18}
+                          iconColor={colors.error}
+                          onPress={() => handleRemoverRegra(regra.id)}
+                        />
+                      </View>
+                    </Surface>
+                  ))}
+                </View>
+              ) : null}
+
+              <Button
+                mode="contained-tonal"
+                icon="calendar-plus"
+                buttonColor={colors.primaryLight}
+                textColor={colors.text}
+                style={styles.addRegraBtn}
+                contentStyle={styles.secondaryBtnContent}
+                labelStyle={{ fontWeight: "800" }}
+                onPress={abrirModalNovaRegra}
+              >
+                Adicionar dia com outro endereço
+              </Button>
 
               <Divider style={styles.divider} />
 
@@ -800,17 +1062,36 @@ export default function AlunoFormScreen() {
                   />
                   <View style={{ flex: 1 }}>
                     <Text variant="labelSmall" style={styles.reviewLabel}>
-                      ENDEREÇOS
+                      ENDEREÇOS PADRÃO & AGENDA SEMANAL
                     </Text>
-                    <Text variant="bodySmall" style={styles.reviewValue}>
-                      Embarque: {enderecoEmbarque.trim() || "—"}
-                    </Text>
-                    <Text variant="bodySmall" style={styles.reviewValue}>
-                      Desembarque:{" "}
-                      {(mesmoEndereco
-                        ? enderecoEmbarque.trim()
-                        : enderecoDesembarque.trim()) || "—"}
-                    </Text>
+                    {modalidade !== "APENAS_VOLTA" ? (
+                      <Text variant="bodySmall" style={styles.reviewValue}>
+                        Ida: {enderecoEmbarque.trim() || "—"}
+                      </Text>
+                    ) : null}
+                    {modalidade !== "APENAS_IDA" ? (
+                      <Text variant="bodySmall" style={styles.reviewValue}>
+                        Volta:{" "}
+                        {(mesmoEndereco && modalidade === "IDA_E_VOLTA"
+                          ? enderecoEmbarque.trim()
+                          : enderecoDesembarque.trim()) || "—"}
+                      </Text>
+                    ) : null}
+                    {agendaEnderecos.map((r) => (
+                      <Text
+                        key={r.id}
+                        variant="bodySmall"
+                        style={styles.reviewAgendaLine}
+                      >
+                        • {formatarDiasRegraAgenda(r.diasSemana)} (
+                        {r.turno && r.turno !== "TODOS"
+                          ? `${formatarTurnoRegra(r.turno)} • `
+                          : ""}
+                        {formatarSentidoRegra(r.sentido)}):{" "}
+                        {r.apelido ? `${r.apelido} — ` : ""}
+                        {r.endereco}
+                      </Text>
+                    ))}
                   </View>
                 </View>
               </View>
@@ -853,6 +1134,166 @@ export default function AlunoFormScreen() {
           ) : null}
         </Surface>
       </ScrollView>
+
+      {/* Modal: Adicionar / Editar Dia Específico com Outro Endereço */}
+      <Portal>
+        <Dialog
+          visible={regraModalVisible}
+          onDismiss={() => setRegraModalVisible(false)}
+          style={styles.dialog}
+        >
+          <Dialog.Title style={styles.dialogTitle}>
+            {regraEditId ? "Editar endereço do dia" : "Endereço em dia específico"}
+          </Dialog.Title>
+          <Dialog.Content>
+            <ScrollView style={{ maxHeight: 400 }} keyboardShouldPersistTaps="handled">
+              <Text variant="labelMedium" style={styles.fieldLabel}>
+                1. Em quais dias da semana? *
+              </Text>
+              <View style={styles.diasChipsWrap}>
+                {DIAS_SEMANA.slice(0, 6).map((d) => {
+                  const sel = regraDias.includes(d.value);
+                  return (
+                    <Chip
+                      key={d.value}
+                      compact
+                      selected={sel}
+                      onPress={() => toggleDiaRegra(d.value)}
+                      style={[
+                        styles.diaChip,
+                        sel && styles.diaChipSelected,
+                      ]}
+                      textStyle={sel ? styles.diaChipTextSelected : undefined}
+                    >
+                      {d.short}
+                    </Chip>
+                  );
+                })}
+              </View>
+
+              <Text variant="labelMedium" style={styles.fieldLabel}>
+                Qual turno desse(s) dia(s)? *
+              </Text>
+              <SegmentedButtons
+                value={regraTurno}
+                onValueChange={setRegraTurno}
+                density="small"
+                buttons={[
+                  { value: "TODOS", label: "Todos" },
+                  { value: "MANHA", label: "Só Manhã" },
+                  { value: "TARDE", label: "Só Tarde" },
+                ]}
+                style={styles.segmented}
+              />
+
+              <Text variant="labelMedium" style={styles.fieldLabel}>
+                Em qual viagem? *
+              </Text>
+              <SegmentedButtons
+                value={regraSentido}
+                onValueChange={setRegraSentido}
+                density="small"
+                buttons={[
+                  { value: "IDA", label: "Só Ida" },
+                  { value: "VOLTA", label: "Só Volta" },
+                  { value: "AMBOS", label: "Ida e Volta" },
+                ]}
+                style={styles.segmented}
+              />
+
+              <Text variant="labelMedium" style={styles.fieldLabel}>
+                Identificação rápida (opcional)
+              </Text>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.apelidosRow}
+              >
+                {APELIDOS_RAPIDOS.map((ap) => (
+                  <Chip
+                    key={ap}
+                    compact
+                    selected={regraApelido === ap}
+                    onPress={() =>
+                      setRegraApelido((atual) => (atual === ap ? "" : ap))
+                    }
+                    style={styles.diaChip}
+                  >
+                    {ap}
+                  </Chip>
+                ))}
+              </ScrollView>
+              <TextInput
+                label="Nome do local (ex.: Casa do Pai)"
+                mode="outlined"
+                dense
+                value={regraApelido}
+                onChangeText={setRegraApelido}
+                style={styles.input}
+              />
+
+              <Text variant="labelMedium" style={styles.fieldLabel}>
+                Endereço ou Bairro *
+              </Text>
+              <TextInput
+                label="Rua, número e bairro *"
+                placeholder="Ex.: Av. Herculano Bandeira, 200 - Pina"
+                mode="outlined"
+                dense
+                value={regraEndereco}
+                onChangeText={(txt) => {
+                  setRegraEndereco(txt);
+                  setRegraLat(null);
+                  setRegraLng(null);
+                }}
+                style={styles.input}
+              />
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.apelidosRow}
+              >
+                {BAIRROS_RECIFE.map((b) => (
+                  <Chip
+                    key={`regra-b-${b.label}`}
+                    compact
+                    onPress={() => {
+                      setRegraEndereco(`${b.label}, Recife - PE`);
+                      setRegraLat(b.latitude);
+                      setRegraLng(b.longitude);
+                    }}
+                    style={styles.diaChip}
+                  >
+                    {b.label}
+                  </Chip>
+                ))}
+              </ScrollView>
+
+              {regraErro ? (
+                <HelperText type="error" visible>
+                  {regraErro}
+                </HelperText>
+              ) : null}
+            </ScrollView>
+          </Dialog.Content>
+          <Dialog.Actions>
+            <Button
+              onPress={() => setRegraModalVisible(false)}
+              textColor={colors.textSecondary}
+            >
+              Cancelar
+            </Button>
+            <Button
+              mode="contained"
+              buttonColor={colors.primary}
+              textColor={colors.text}
+              onPress={handleSalvarRegraLocal}
+            >
+              Confirmar
+            </Button>
+          </Dialog.Actions>
+        </Dialog>
+      </Portal>
 
       {/* Modal: Cadastrar Novo Responsável sem sair do wizard */}
       <Portal>
@@ -1001,6 +1442,10 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     marginBottom: 8,
   },
+  fieldLabelNoMargin: {
+    color: colors.secondary,
+    fontWeight: "800",
+  },
   input: {
     marginBottom: 12,
     backgroundColor: colors.surface,
@@ -1048,6 +1493,87 @@ const styles = StyleSheet.create({
     fontWeight: "600",
     flex: 1,
   },
+  agendaHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginBottom: 8,
+  },
+  agendaSub: {
+    color: colors.textSecondary,
+    marginTop: 2,
+  },
+  regrasList: {
+    gap: 8,
+    marginBottom: 10,
+  },
+  regraCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#F8FAFC",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingVertical: 8,
+    paddingLeft: 12,
+    paddingRight: 4,
+  },
+  regraBadgesRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 6,
+    marginBottom: 4,
+  },
+  regraDiaChip: {
+    backgroundColor: colors.primaryLight,
+    borderRadius: 8,
+  },
+  regraDiaChipText: {
+    fontSize: 11,
+    fontWeight: "800",
+    color: "#92400E",
+  },
+  regraApelidoChip: {
+    backgroundColor: "#DBEAFE",
+    borderRadius: 8,
+  },
+  regraApelidoChipText: {
+    fontSize: 11,
+    fontWeight: "800",
+    color: "#1E40AF",
+  },
+  regraEnderecoText: {
+    color: colors.text,
+    fontWeight: "600",
+  },
+  regraActions: {
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  addRegraBtn: {
+    borderRadius: 12,
+  },
+  diasChipsWrap: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 6,
+    marginBottom: 12,
+  },
+  apelidosRow: {
+    gap: 6,
+    marginBottom: 8,
+  },
+  diaChip: {
+    backgroundColor: colors.surfaceVariant,
+  },
+  diaChipSelected: {
+    backgroundColor: colors.primaryLight,
+    borderWidth: 1,
+    borderColor: colors.primaryDark,
+  },
+  diaChipTextSelected: {
+    fontWeight: "800",
+    color: colors.secondary,
+  },
   reviewBox: {
     backgroundColor: colors.background,
     borderRadius: 14,
@@ -1069,6 +1595,11 @@ const styles = StyleSheet.create({
     color: colors.secondary,
     fontWeight: "700",
     marginTop: 2,
+  },
+  reviewAgendaLine: {
+    color: "#1E40AF",
+    fontWeight: "700",
+    marginTop: 4,
   },
   reviewDivider: {
     marginVertical: 10,

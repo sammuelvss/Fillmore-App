@@ -124,12 +124,18 @@ export const useDeleteRotaMutation = () => {
   });
 };
 
-export const useTrajetoOtimizadoQuery = (id, data, options = {}) => {
+export const useTrajetoOtimizadoQuery = (
+  id,
+  data,
+  sentido = "IDA",
+  options = {},
+) => {
   const token = useAuthStore((state) => state.token);
+  const sentidoKey = String(sentido || "IDA").toUpperCase() === "VOLTA" ? "VOLTA" : "IDA";
 
   return useQuery({
-    queryKey: [...ROTAS_QUERY_KEY, "trajeto", id, data || "hoje"],
-    queryFn: () => getTrajetoOtimizado({ id, data }),
+    queryKey: [...ROTAS_QUERY_KEY, "trajeto", id, sentidoKey, data || "hoje"],
+    queryFn: () => getTrajetoOtimizado({ id, data, sentido: sentidoKey }),
     enabled:
       Boolean(token) &&
       Boolean(id) &&
@@ -146,11 +152,16 @@ export const useOtimizarRotaMutation = () => {
     mutationFn: otimizarRota,
     onSuccess: (trajeto, variables) => {
       const id = variables?.id;
+      const sentidoKey =
+        String(variables?.sentido || trajeto?.sentido || "IDA").toUpperCase() ===
+        "VOLTA"
+          ? "VOLTA"
+          : "IDA";
       const dataKey = variables?.data || trajeto?.dataReferencia || "hoje";
 
       if (id && trajeto) {
         queryClient.setQueryData(
-          [...ROTAS_QUERY_KEY, "trajeto", id, dataKey],
+          [...ROTAS_QUERY_KEY, "trajeto", id, sentidoKey, dataKey],
           trajeto,
         );
         queryClient.invalidateQueries({
