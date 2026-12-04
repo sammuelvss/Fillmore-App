@@ -16,7 +16,8 @@
     .eyebrow { font-size: 11px; font-weight: 800; color: #D97706; text-transform: uppercase; letter-spacing: 0.8px; }
     .aluno-name { font-size: 21px; font-weight: 800; color: #0F172A; margin-top: 3px; }
     .badges-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-    .mod-badge { display: none; background: #FEF3C7; color: #92400E; font-size: 12px; font-weight: 800; padding: 4px 10px; border-radius: 8px; }
+    .mod-badge { background: #FEF3C7; color: #92400E; font-size: 11px; font-weight: 800; padding: 4px 9px; border-radius: 8px; }
+    .mod-badge.tarde { background: #DBEAFE; color: #1E40AF; }
     .divider { height: 1px; background: #E2E8F0; margin: 14px 0; }
 
     .mode-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; background: #F1F5F9; padding: 5px; border-radius: 12px; margin-bottom: 16px; }
@@ -33,6 +34,10 @@
     input[type="date"], input[type="text"] { width: 100%; border: 1.5px solid #CBD5E1; border-radius: 12px; padding: 11px 13px; font-size: 14px; color: #0F172A; outline: none; margin-bottom: 14px; background: #FFFFFF; }
     input[type="date"]:focus, input[type="text"]:focus { border-color: #F59E0B; }
 
+    .no-class-box { display: none; background: #FFFBEB; border: 1.5px solid #FCD34D; color: #92400E; border-radius: 14px; padding: 14px; margin-bottom: 14px; font-size: 13px; line-height: 1.45; }
+    .no-class-title { font-weight: 800; font-size: 14px; margin-bottom: 4px; color: #78350F; }
+    .btn-next-class { margin-top: 10px; width: 100%; border: 1.5px solid #D97706; background: #FEF3C7; color: #92400E; border-radius: 10px; padding: 10px 12px; font-size: 13px; font-weight: 800; cursor: pointer; }
+
     .shift-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-bottom: 14px; }
     .shift-grid.single { grid-template-columns: 1fr; }
     .shift-btn { border: 1.5px solid #CBD5E1; background: #F8FAFC; color: #334155; border-radius: 10px; padding: 10px 6px; font-size: 12px; font-weight: 700; cursor: pointer; text-align: center; transition: all 0.15s; line-height: 1.3; }
@@ -40,7 +45,7 @@
 
     .btn-cancel { width: 100%; height: 52px; border: none; border-radius: 14px; background: #DC2626; color: #FFFFFF; font-size: 15px; font-weight: 800; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; box-shadow: 0 4px 12px rgba(220, 38, 38, 0.22); }
     .btn-urgent { width: 100%; height: 52px; border: none; border-radius: 14px; background: #F59E0B; color: #0F172A; font-size: 15px; font-weight: 800; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; box-shadow: 0 4px 12px rgba(245, 158, 11, 0.25); }
-    .btn-cancel:disabled, .btn-urgent:disabled { opacity: 0.6; cursor: not-allowed; }
+    .btn-cancel:disabled, .btn-urgent:disabled { opacity: 0.55; cursor: not-allowed; box-shadow: none; }
 
     .status-box { border-radius: 12px; padding: 12px 14px; margin-bottom: 14px; font-size: 13px; line-height: 1.45; font-weight: 600; display: none; }
     .status-box.success { display: block; background: #DCFCE7; color: #166534; border: 1px solid #86EFAC; }
@@ -66,9 +71,7 @@
     <div class="card">
       <div class="eyebrow">Passageiro(a) da Van</div>
       <div id="alunoNomeEl" class="aluno-name">Carregando aluno...</div>
-      <div class="badges-row">
-        <div id="modBadgeEl" class="mod-badge"></div>
-      </div>
+      <div id="badgesRowEl" class="badges-row"></div>
 
       <div class="divider"></div>
 
@@ -92,22 +95,31 @@
       </div>
       <input id="dataInput" type="date" onchange="aoMudarDataManual()" />
 
-      <!-- Seletor de Turno (exibido apenas se o aluno frequenta Manhã E Tarde) -->
-      <div id="turnoContainer" style="display: none;">
-        <label>Em qual turno?</label>
-        <div id="turnoGrid" class="shift-grid">
-          <button type="button" class="shift-btn" data-turno="MANHA" onclick="selecionarTurno('MANHA')">☀️<br/>Manhã</button>
-          <button type="button" class="shift-btn" data-turno="TARDE" onclick="selecionarTurno('TARDE')">🌇<br/>Tarde</button>
-          <button type="button" class="shift-btn active" data-turno="AMBOS" onclick="selecionarTurno('AMBOS')">📅<br/>Ambos</button>
-        </div>
+      <!-- Alerta quando o aluno NÃO possui viagem de van na data selecionada -->
+      <div id="semAulaBox" class="no-class-box">
+        <div id="semAulaTitulo" class="no-class-title">📅 Sem viagem de van nesta data</div>
+        <div id="semAulaDesc"></div>
+        <button id="btnProximoDiaAula" type="button" class="btn-next-class" onclick="irParaProximoDiaComAula()" style="display: none;"></button>
       </div>
 
-      <!-- Seletor de Sentido (Só Ida | Só Volta | Ida e Volta) -->
-      <label id="sentidoLabel">Em qual viagem desta data NÃO vai?</label>
-      <div id="sentidoGrid" class="shift-grid">
-        <button type="button" class="shift-btn" data-sentido="IDA" onclick="selecionarSentido('IDA')">🏠➔🏫<br/>Só na Ida</button>
-        <button type="button" class="shift-btn" data-sentido="VOLTA" onclick="selecionarSentido('VOLTA')">🏫➔🏠<br/>Só na Volta</button>
-        <button type="button" class="shift-btn active" data-sentido="AMBOS" onclick="selecionarSentido('AMBOS')">📅<br/>Ida e Volta</button>
+      <div id="controlesTurnoESentido">
+        <!-- Seletor de Turno (exibido apenas se nesta data o aluno tem viagem na Manhã E na Tarde) -->
+        <div id="turnoContainer" style="display: none;">
+          <label>Em qual turno desta data?</label>
+          <div id="turnoGrid" class="shift-grid">
+            <button type="button" class="shift-btn" data-turno="MANHA" onclick="selecionarTurno('MANHA')">☀️<br/>Manhã</button>
+            <button type="button" class="shift-btn" data-turno="TARDE" onclick="selecionarTurno('TARDE')">🌇<br/>Tarde</button>
+            <button type="button" class="shift-btn active" data-turno="AMBOS" onclick="selecionarTurno('AMBOS')">📅<br/>Ambos</button>
+          </div>
+        </div>
+
+        <!-- Seletor de Sentido (filtrando automaticamente Só Ida / Só Volta / Ida e Volta conforme a rota do dia) -->
+        <label id="sentidoLabel">Em qual viagem desta data NÃO vai?</label>
+        <div id="sentidoGrid" class="shift-grid">
+          <button type="button" class="shift-btn" data-sentido="IDA" onclick="selecionarSentido('IDA')">🏠➔🏫<br/>Só na Ida</button>
+          <button type="button" class="shift-btn" data-sentido="VOLTA" onclick="selecionarSentido('VOLTA')">🏫➔🏠<br/>Só na Volta</button>
+          <button type="button" class="shift-btn active" data-sentido="AMBOS" onclick="selecionarSentido('AMBOS')">📅<br/>Ida e Volta</button>
+        </div>
       </div>
 
       <!-- PAINEL 1: AVISAR AUSÊNCIA -->
@@ -162,10 +174,24 @@
     var turnoParam = (params.get("t") || params.get("turno") || "AMBOS").toUpperCase();
     var sentidoParam = (params.get("s") || params.get("sentido") || "AMBOS").toUpperCase();
 
+    var NOMES_DIAS_CURTOS = { 0: "Dom", 1: "Seg", 2: "Ter", 3: "Qua", 4: "Qui", 5: "Sex", 6: "Sáb" };
+    var NOMES_DIAS_LONGOS = {
+      0: "Domingo",
+      1: "Segunda-feira",
+      2: "Terça-feira",
+      3: "Quarta-feira",
+      4: "Quinta-feira",
+      5: "Sexta-feira",
+      6: "Sábado"
+    };
+
     var modoAtual = "AUSENCIA";
-    var turnoAtual = "AMBOS";
+    var turnoAtual = (turnoParam === "MANHA" || turnoParam === "TARDE") ? turnoParam : "AMBOS";
     var sentidoAtual = (sentidoParam === "IDA" || sentidoParam === "VOLTA") ? sentidoParam : "AMBOS";
     var modalidadeAluno = "IDA_E_VOLTA";
+    var gradeRotas = [];
+    var dataTemAula = true;
+    var proximaDataValida = null;
 
     function somarDiasLocal(baseISO, dias) {
       var p = baseISO.split("-").map(Number);
@@ -174,6 +200,12 @@
       var mes = String(dt.getMonth() + 1).padStart(2, "0");
       var dia = String(dt.getDate()).padStart(2, "0");
       return ano + "-" + mes + "-" + dia;
+    }
+
+    function diaSemanaDeISO(iso) {
+      var p = String(iso || "").slice(0, 10).split("-").map(Number);
+      if (p.length !== 3 || isNaN(p[0])) return new Date().getDay();
+      return new Date(p[0], p[1] - 1, p[2]).getDay();
     }
 
     function getHojeLocal() {
@@ -196,6 +228,22 @@
       return p[2] + "/" + p[1];
     }
 
+    function formatarDiasCurto(dias) {
+      if (!Array.isArray(dias) || dias.length === 0) return "Seg a Sex";
+      var unicos = [];
+      var ordem = [1, 2, 3, 4, 5, 6, 0];
+      for (var i = 0; i < ordem.length; i++) {
+        if (dias.indexOf(ordem[i]) >= 0) unicos.push(ordem[i]);
+      }
+      if (unicos.length === 5 && [1, 2, 3, 4, 5].every(function (d) { return unicos.indexOf(d) >= 0; })) {
+        return "Seg a Sex";
+      }
+      if (unicos.length === 6 && [1, 2, 3, 4, 5, 6].every(function (d) { return unicos.indexOf(d) >= 0; })) {
+        return "Seg a Sáb";
+      }
+      return unicos.map(function (d) { return NOMES_DIAS_CURTOS[d] || d; }).join(", ");
+    }
+
     var dataHoje = getHojeLocal();
     var dataAmanha = somarDiasLocal(dataHoje, 1);
     var dataSelecionada = dataHoje;
@@ -210,6 +258,7 @@
       document.getElementById("btnDataHoje").innerText = "Hoje (" + formatarDataCurta(dataHoje) + ")";
       document.getElementById("btnDataAmanha").innerText = "Amanhã (" + formatarDataCurta(dataAmanha) + ")";
       atualizarBotoesAtalhoData();
+      atualizarOpcoesParaData();
     }
 
     function atualizarBotoesAtalhoData() {
@@ -221,6 +270,7 @@
       dataSelecionada = somarDiasLocal(dataHoje, offsetDias);
       document.getElementById("dataInput").value = dataSelecionada;
       atualizarBotoesAtalhoData();
+      atualizarOpcoesParaData();
     }
 
     function aoMudarDataManual() {
@@ -233,6 +283,28 @@
         dataSelecionada = val;
       }
       atualizarBotoesAtalhoData();
+      atualizarOpcoesParaData();
+    }
+
+    function buscarProximaDataComAula(aPartirISO) {
+      if (!Array.isArray(gradeRotas) || gradeRotas.length === 0) return null;
+      for (var delta = 1; delta <= 14; delta++) {
+        var tentativa = somarDiasLocal(aPartirISO, delta);
+        var dSem = diaSemanaDeISO(tentativa);
+        var tem = gradeRotas.some(function (r) {
+          return Array.isArray(r.diasSemana) && r.diasSemana.indexOf(dSem) >= 0 && (r.ida || r.volta);
+        });
+        if (tem) return tentativa;
+      }
+      return null;
+    }
+
+    function irParaProximoDiaComAula() {
+      if (!proximaDataValida) return;
+      dataSelecionada = proximaDataValida;
+      document.getElementById("dataInput").value = dataSelecionada;
+      atualizarBotoesAtalhoData();
+      atualizarOpcoesParaData();
     }
 
     function selecionarModo(modo) {
@@ -247,11 +319,10 @@
           : "Em qual viagem desta data mudar o endereço?";
     }
 
-    function selecionarTurno(novoTurno) {
-      turnoAtual = novoTurno;
+    function marcarBotaoAtivoTurno(valor) {
       var botoes = document.querySelectorAll("#turnoGrid .shift-btn");
       for (var i = 0; i < botoes.length; i++) {
-        if (botoes[i].getAttribute("data-turno") === novoTurno) {
+        if (botoes[i].getAttribute("data-turno") === valor) {
           botoes[i].classList.add("active");
         } else {
           botoes[i].classList.remove("active");
@@ -259,56 +330,182 @@
       }
     }
 
-    function aplicarTurnosUI(turnosVinculados) {
-      var cont = document.getElementById("turnoContainer");
-      if (Array.isArray(turnosVinculados) && turnosVinculados.indexOf("MANHA") >= 0 && turnosVinculados.indexOf("TARDE") >= 0) {
-        cont.style.display = "block";
-        var ini = (turnoParam === "MANHA" || turnoParam === "TARDE") ? turnoParam : "AMBOS";
-        selecionarTurno(ini);
-      } else {
-        cont.style.display = "none";
-        turnoAtual = "AMBOS";
+    function selecionarTurno(novoTurno) {
+      turnoAtual = novoTurno;
+      marcarBotaoAtivoTurno(novoTurno);
+      atualizarSentidosDisponiveisNoDia();
+    }
+
+    function marcarBotaoAtivoSentido(valor) {
+      var botoes = document.querySelectorAll("#sentidoGrid .shift-btn");
+      for (var i = 0; i < botoes.length; i++) {
+        if (botoes[i].getAttribute("data-sentido") === valor) {
+          botoes[i].classList.add("active");
+        } else {
+          botoes[i].classList.remove("active");
+        }
       }
     }
 
     function selecionarSentido(novoSentido) {
       sentidoAtual = novoSentido;
-      var botoes = document.querySelectorAll("#sentidoGrid .shift-btn");
-      for (var i = 0; i < botoes.length; i++) {
-        if (botoes[i].getAttribute("data-sentido") === novoSentido) {
-          botoes[i].classList.add("active");
-        } else {
-          botoes[i].classList.remove("active");
-        }
-      }
+      marcarBotaoAtivoSentido(novoSentido);
     }
 
-    function aplicarModalidadeUI(mod) {
-      modalidadeAluno = mod || "IDA_E_VOLTA";
-      var badge = document.getElementById("modBadgeEl");
+    function renderizarBadgesGrade() {
+      var row = document.getElementById("badgesRowEl");
+      if (Array.isArray(gradeRotas) && gradeRotas.length > 0) {
+        row.innerHTML = gradeRotas.map(function (r) {
+          var isTarde = r.turno === "TARDE";
+          var icone = isTarde ? "🌇 Tarde" : "☀️ Manhã";
+          var sent = (r.ida && r.volta) ? "Ida e Volta" : (r.ida ? "Só Ida" : "Só Volta");
+          var dias = formatarDiasCurto(r.diasSemana);
+          return '<div class="mod-badge' + (isTarde ? ' tarde' : '') + '">' +
+            escapeHtml(icone + ": " + sent + " • " + dias) +
+          '</div>';
+        }).join("");
+        return;
+      }
+
+      var textoMod = modalidadeAluno === "APENAS_IDA"
+        ? "Contrato: Só Ida"
+        : modalidadeAluno === "APENAS_VOLTA"
+          ? "Contrato: Só Volta"
+          : "Contrato: Ida e Volta";
+      row.innerHTML = '<div class="mod-badge">' + escapeHtml(textoMod) + '</div>';
+    }
+
+    function obterRotasNoDiaSelecionado() {
+      var dSem = diaSemanaDeISO(dataSelecionada);
+      return gradeRotas.filter(function (r) {
+        return Array.isArray(r.diasSemana) && r.diasSemana.indexOf(dSem) >= 0 && (r.ida || r.volta);
+      });
+    }
+
+    function atualizarSentidosDisponiveisNoDia() {
       var grid = document.getElementById("sentidoGrid");
       var botoes = document.querySelectorAll("#sentidoGrid .shift-btn");
 
-      if (modalidadeAluno === "APENAS_IDA") {
-        badge.style.display = "inline-block";
-        badge.innerText = "Contrato: Só Ida";
-        grid.className = "shift-grid single";
+      // Se o aluno ainda não tiver grade de rotas carregada, usa modalidade padrão
+      if (!Array.isArray(gradeRotas) || gradeRotas.length === 0) {
+        var temIdaPadrao = modalidadeAluno !== "APENAS_VOLTA";
+        var temVoltaPadrao = modalidadeAluno !== "APENAS_IDA";
+        aplicarVisibilidadeSentidos(grid, botoes, temIdaPadrao, temVoltaPadrao);
+        return;
+      }
+
+      var rotasNoDia = obterRotasNoDiaSelecionado();
+      var filtradasTurno = (turnoAtual === "MANHA" || turnoAtual === "TARDE")
+        ? rotasNoDia.filter(function (r) { return r.turno === turnoAtual; })
+        : rotasNoDia;
+
+      var temIda = filtradasTurno.some(function (r) { return Boolean(r.ida); });
+      var temVolta = filtradasTurno.some(function (r) { return Boolean(r.volta); });
+
+      aplicarVisibilidadeSentidos(grid, botoes, temIda, temVolta);
+    }
+
+    function aplicarVisibilidadeSentidos(grid, botoes, temIda, temVolta) {
+      if (temIda && temVolta) {
+        grid.className = "shift-grid";
         for (var i = 0; i < botoes.length; i++) {
-          botoes[i].style.display = botoes[i].getAttribute("data-sentido") === "IDA" ? "block" : "none";
+          botoes[i].style.display = "block";
         }
-        selecionarSentido("IDA");
-      } else if (modalidadeAluno === "APENAS_VOLTA") {
-        badge.style.display = "inline-block";
-        badge.innerText = "Contrato: Só Volta";
+        if (sentidoAtual !== "IDA" && sentidoAtual !== "VOLTA" && sentidoAtual !== "AMBOS") {
+          sentidoAtual = "AMBOS";
+        }
+        marcarBotaoAtivoSentido(sentidoAtual);
+      } else if (temIda && !temVolta) {
         grid.className = "shift-grid single";
         for (var j = 0; j < botoes.length; j++) {
-          botoes[j].style.display = botoes[j].getAttribute("data-sentido") === "VOLTA" ? "block" : "none";
+          botoes[j].style.display = botoes[j].getAttribute("data-sentido") === "IDA" ? "block" : "none";
+        }
+        selecionarSentido("IDA");
+      } else if (!temIda && temVolta) {
+        grid.className = "shift-grid single";
+        for (var k = 0; k < botoes.length; k++) {
+          botoes[k].style.display = botoes[k].getAttribute("data-sentido") === "VOLTA" ? "block" : "none";
         }
         selecionarSentido("VOLTA");
-      } else {
-        badge.style.display = "inline-block";
-        badge.innerText = "Contrato: Ida e Volta";
       }
+    }
+
+    function atualizarOpcoesParaData() {
+      var semAulaBox = document.getElementById("semAulaBox");
+      var controles = document.getElementById("controlesTurnoESentido");
+      var btnAus = document.getElementById("btnConfirmarAusencia");
+      var btnEnd = document.getElementById("btnSalvarEndereco");
+      var turnoCont = document.getElementById("turnoContainer");
+
+      if (!alunoId) return;
+
+      if (!Array.isArray(gradeRotas) || gradeRotas.length === 0) {
+        dataTemAula = true;
+        semAulaBox.style.display = "none";
+        controles.style.display = "block";
+        btnAus.disabled = false;
+        btnEnd.disabled = false;
+        atualizarSentidosDisponiveisNoDia();
+        return;
+      }
+
+      var rotasNoDia = obterRotasNoDiaSelecionado();
+      var dSem = diaSemanaDeISO(dataSelecionada);
+      var nomeDia = NOMES_DIAS_LONGOS[dSem] || "esta data";
+
+      if (rotasNoDia.length === 0) {
+        dataTemAula = false;
+        controles.style.display = "none";
+        semAulaBox.style.display = "block";
+        document.getElementById("semAulaTitulo").innerText =
+          "📅 Sem viagem de van em " + nomeDia + " (" + formatarDataCurta(dataSelecionada) + ")";
+
+        var todosDias = [];
+        gradeRotas.forEach(function (r) {
+          (r.diasSemana || []).forEach(function (d) {
+            if (todosDias.indexOf(d) < 0) todosDias.push(d);
+          });
+        });
+        document.getElementById("semAulaDesc").innerText =
+          "Não é possível cancelar ou alterar o endereço num dia em que o aluno não tem aula/rota programada. Dias de van: " +
+          formatarDiasCurto(todosDias) + ".";
+
+        proximaDataValida = buscarProximaDataComAula(dataSelecionada);
+        var btnProx = document.getElementById("btnProximoDiaAula");
+        if (proximaDataValida) {
+          var dProx = NOMES_DIAS_CURTOS[diaSemanaDeISO(proximaDataValida)] || "";
+          btnProx.style.display = "block";
+          btnProx.innerText = "Selecionar próximo dia com van (" + dProx + ", " + formatarDataCurta(proximaDataValida) + ")";
+        } else {
+          btnProx.style.display = "none";
+        }
+
+        btnAus.disabled = true;
+        btnEnd.disabled = true;
+        return;
+      }
+
+      dataTemAula = true;
+      semAulaBox.style.display = "none";
+      controles.style.display = "block";
+      btnAus.disabled = false;
+      btnEnd.disabled = false;
+
+      var temManha = rotasNoDia.some(function (r) { return r.turno === "MANHA"; });
+      var temTarde = rotasNoDia.some(function (r) { return r.turno === "TARDE"; });
+
+      if (temManha && temTarde) {
+        turnoCont.style.display = "block";
+        if (turnoAtual !== "MANHA" && turnoAtual !== "TARDE" && turnoAtual !== "AMBOS") {
+          turnoAtual = "AMBOS";
+        }
+        marcarBotaoAtivoTurno(turnoAtual);
+      } else {
+        turnoCont.style.display = "none";
+        turnoAtual = temManha ? "MANHA" : "TARDE";
+      }
+
+      atualizarSentidosDisponiveisNoDia();
     }
 
     function rotuloTurnoCurto(t) {
@@ -395,18 +592,23 @@
         if (!res.ok) return;
         var payload = await res.json();
         if (payload && payload.hojeServidor) {
+          var eraHojeAntigo = dataSelecionada === dataHoje;
           dataHoje = payload.hojeServidor;
           dataAmanha = somarDiasLocal(dataHoje, 1);
-          inicializarDatasUI();
+          if (eraHojeAntigo || dataSelecionada < dataHoje) {
+            dataSelecionada = dataHoje;
+          }
         }
         if (payload && payload.aluno) {
           if (payload.aluno.nome) {
             alunoNomeParam = payload.aluno.nome;
             document.getElementById("alunoNomeEl").innerText = alunoNomeParam;
           }
-          aplicarModalidadeUI(payload.aluno.modalidade);
-          aplicarTurnosUI(payload.aluno.turnosVinculados);
+          modalidadeAluno = payload.aluno.modalidade || "IDA_E_VOLTA";
+          gradeRotas = Array.isArray(payload.aluno.gradeRotas) ? payload.aluno.gradeRotas : [];
+          renderizarBadgesGrade();
         }
+        inicializarDatasUI();
         var viagens = Array.isArray(payload) ? payload : (payload.viagens || []);
         var pontuais = (payload && Array.isArray(payload.alteracoesPontuais)) ? payload.alteracoesPontuais : [];
         renderizarListas(viagens, pontuais);
@@ -414,7 +616,7 @@
     }
 
     async function confirmarAusencia() {
-      if (!alunoId) return;
+      if (!alunoId || !dataTemAula) return;
       if (dataSelecionada < dataHoje) {
         mostrarStatus("Escolha a data de hoje ou uma data futura.", "error");
         return;
@@ -448,7 +650,7 @@
       } catch (err) {
         mostrarStatus(err.message || "Erro ao comunicar com o servidor.", "error");
       } finally {
-        btn.disabled = false;
+        btn.disabled = !dataTemAula;
         btn.innerText = "Confirmar ausência";
       }
     }
@@ -468,7 +670,7 @@
     }
 
     async function salvarEnderecoUrgencia() {
-      if (!alunoId) return;
+      if (!alunoId || !dataTemAula) return;
       if (dataSelecionada < dataHoje) {
         mostrarStatus("Escolha a data de hoje ou uma data futura.", "error");
         return;
@@ -510,7 +712,7 @@
       } catch (err) {
         mostrarStatus(err.message || "Erro ao salvar endereço temporário.", "error");
       } finally {
-        btn.disabled = false;
+        btn.disabled = !dataTemAula;
         btn.innerText = "Salvar endereço para esta data";
       }
     }
@@ -529,6 +731,7 @@
       }
     }
 
+    renderizarBadgesGrade();
     inicializarDatasUI();
     selecionarSentido(sentidoAtual);
     carregarDados();
